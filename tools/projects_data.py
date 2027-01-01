@@ -243,8 +243,8 @@ PROJECTS = {
         "Money and XP from potion sales", "First-person factory management",
     ])],
     play=dict(game="potion-brewing", title="Brew a potion", ps=[
-        "This is the brewing from Formula and Flask, rebuilt for the web with the same potions, prices, and scoring. You get 12 brews to build a factory, and your score is how much it earns.",
-        "Playtesters found the idea confusing at first, so this version crosses out what each appraisal rules out. You probably won't perfect everything, so decide what's good enough to sell."]),
+        "This is the brewing from Formula and Flask, rebuilt for the web with the same potions, recipes, and scoring. Whatever you brew sells by itself, and the coins buy your next experiment or a bigger potion.",
+        "Playtesters found the idea confusing at first, so this version crosses out what each appraisal rules out. Every potion also powers up the factory, so a better recipe earns more and works harder. Brew a perfect Berserk to win."]),
     docs=[("Pitch and planning document", "documents/fafpap.pdf"), ("Game tutorial", "documents/faftut.pdf")],
 ),
 "cavegenerationtool": dict(
