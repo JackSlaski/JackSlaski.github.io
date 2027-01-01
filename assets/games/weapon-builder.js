@@ -200,7 +200,7 @@
       <div class="wb__range" data-screen>
         <canvas tabindex="0" aria-label="Test range. Your weapon works through a row of yellow target dummies. Take control to aim with the pointer or the up and down arrows, and fire with Space."></canvas>
         <div class="wb__hud"><p><span data-ammoname>Clip</span><b data-ammo>50</b></p><p><span>DPS</span><b data-dps>0</b></p></div>
-        <div class="wb__mode"><button class="wb__boom" type="button" data-boom hidden>Detonate</button><button class="wb__take" type="button" data-take></button></div>
+        <div class="wb__mode"><button class="wb__boom" type="button" data-boom hidden>Detonate</button><button type="button" data-mute aria-pressed="true" hidden>Sound on</button><button class="wb__take" type="button" data-take></button></div>
       </div>
       <div class="wb__bench">
         <div class="wb__left">
@@ -295,6 +295,46 @@
   const bit = (o) => { if (bits.length < 260) bits.push({ vx: 0, vy: 0, g: 0, age: 0, life: 0.5, size: 2, col: '#fff', ...o }); };
   const sparks = (x, y, n, col, v = 140) => { for (let i = 0; i < n; i++) { const a = rand(0, 7), s = rand(0.3, 1) * v; bit({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 30, g: 420, life: rand(0.15, 0.4), size: rand(1, 2.2), col, glow: true }); } };
 
+  // ---------- sound ----------
+  // made on the spot with Web Audio, so there's nothing to download. Silent until someone takes control
+  const VOLUME = 0.5, heard = {};
+  let audio = null, out, level, noise, hum, humTone, muted = false;
+  function rig(ctx) {
+    audio = ctx; out = ctx.createDynamicsCompressor(); level = ctx.createGain(); level.gain.value = muted ? 0 : VOLUME; out.connect(level).connect(ctx.destination);   // the compressor stops fast weapons piling up
+    noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = rand(-1, 1);
+    hum = ctx.createGain(); hum.gain.value = 0; humTone = ctx.createBiquadFilter(); humTone.frequency.value = 500; humTone.connect(hum).connect(out);
+    for (const f of [92, 93.1, 185]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(humTone); o.start(); }
+  }
+  function wake() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!audio && Ctx) rig(new Ctx());
+    audio?.resume();
+  }
+  // both slide from one pitch to another while they fade out
+  const play = (node, pitch, from, to, dur, vol, wait) => {
+    const at = audio.currentTime + wait, g = audio.createGain();
+    pitch.setValueAtTime(from, at); pitch.exponentialRampToValueAtTime(to, at + dur);
+    g.gain.setValueAtTime(vol, at); g.gain.exponentialRampToValueAtTime(0.0001, at + dur); node.connect(g).connect(out);
+    return at;
+  };
+  const tone = (type, from, to, dur, vol, wait = 0) => { const o = audio.createOscillator(); o.type = type; const at = play(o, o.frequency, from, to, dur, vol, wait); o.start(at); o.stop(at + dur); };
+  const hiss = (type, from, to, dur, vol, wait = 0) => { const s = audio.createBufferSource(), f = audio.createBiquadFilter(); s.buffer = noise; f.type = type; s.connect(f); const at = play(f, f.frequency, from, to, dur, vol, wait); s.start(at, Math.random(), dur); };
+  const SOUNDS = {
+    shot(w, big) { hiss('lowpass', 5200 * w, 350, 0.1 + big * 0.35, 0.45 + big * 0.6); tone('triangle', 190 * w, 42, 0.08 + big * 0.16, 0.6 + big * 0.5); hiss('lowpass', 1100, 220, 0.3 + big * 0.5, 0.14 + big * 0.12); },
+    launch(w) { hiss('lowpass', 1500 * w, 160, 0.4, 0.8); tone('sine', 130 * w, 38, 0.28, 1); },
+    boom(w) { hiss('lowpass', 2200 * w, 55, 1.5, 1.2); tone('sine', 95 * w, 26, 0.7, 1.1); },
+    hit(w) { tone('triangle', 560 * w, 260, 0.06, 0.5); },
+    head(w) { tone('sine', 1750 * w, 1600, 0.16, 0.32); tone('sine', 2620 * w, 2400, 0.1, 0.14); },
+    kill(w) { tone('triangle', 330 * w, 62, 0.18, 0.8); hiss('bandpass', 1300 * w, 380, 0.12, 0.7); },
+    reload() { hiss('bandpass', 2300, 1500, 0.05, 0.9); tone('square', 210, 120, 0.035, 0.12); },
+    ready() { hiss('bandpass', 1500, 2100, 0.04, 0.5); hiss('bandpass', 2700, 2000, 0.05, 0.55, 0.07); tone('square', 260, 150, 0.03, 0.12, 0.07); },
+    hot() { hiss('highpass', 1800, 5200, 0.9, 0.35); tone('sawtooth', 420, 70, 0.35, 0.25); },
+  };
+  function sound(name) {
+    if (!audio || !manual || audio.currentTime - heard[name] < (chassis === 'Beam' && name !== 'kill' ? 0.11 : 0.04)) return;
+    heard[name] = audio.currentTime; SOUNDS[name](rand(0.94, 1.06), Math.min(1, now.D / 20));
+  }
+
   // ---------- damage ----------
   // dx, dy is the way the hit was travelling, and force is how hard it throws them if it finishes them off
   function hurt(t, dmg, { head = false, burn = false, dx = 1, dy = 0, force = 150 } = {}) {
@@ -305,6 +345,7 @@
     const last = nums.find((n) => n.t === t && n.head === head && n.age < (chassis === 'Beam' ? 0.22 : 0.06)), dead = t.hp <= 0;
     if (last) last.v += dmg; else nums.push({ t, x: t.x, y: t.y - 66, to: rand(-34, 34), v: dmg, age: 0, head });
     if (!burn && (dead || (chassis !== 'Beam' && !(ping.kill && ping.left > 0)))) ping = { left: dead ? 0.28 : 0.12, head, kill: dead, x: mark.x, y: mark.y };
+    if (dead) sound('kill'); if (head) sound('head'); else if (!dead && !burn) sound('hit');
     if (!dead) return;
     t.down = 0.001; t.burn = t.cold = 0;
     // knocked off their stand, and a headshot takes the head with it
@@ -329,7 +370,7 @@
     }
   }
   function explode(s) {
-    s.dead = true; shake = 8;
+    s.dead = true; shake = 8; sound('boom');
     fx.push({ kind: 'boom', x: s.x, y: s.y, age: 0, life: 0.38 });
     sparks(s.x, s.y, 14, '#ffd9a0', 260);
     for (let i = 0; i < 9; i++) bit({ x: s.x + rand(-14, 14), y: s.y + rand(-14, 14), vx: rand(-35, 35), vy: rand(-60, -10), life: rand(0.6, 1.2), size: rand(9, 18), smoke: true });
@@ -377,6 +418,7 @@
     }
     fx.push({ kind: 'flash', x: m.x, y: m.y, a: m.a, age: 0, life: 0.05, big: launcher || PELLETS.test(parts.Barrel) });
     kick = Math.min(0.32, kick + (1 - Math.max(0, now.S) / 100) * 1.5 * CONE * 0.5);
+    sound(launcher ? 'launch' : 'shot');
     push = launcher ? 2.2 : Math.min(1.8, 0.7 + now.D * 0.05); shake = Math.max(shake, launcher ? 3 : Math.min(2, now.D * 0.08));   // bigger guns kick harder
     ammo--; spool = Math.min(1, spool + 0.08);
   }
@@ -387,11 +429,11 @@
     if (reload > 0) {
       const shells = parts.Magazine === 'Shell Loading';
       reload -= dt;
-      if (reload <= 0) { if (shells && ammo + 1 < now.C) { ammo++; reload = now.L; } else ammo = now.C; }
+      if (reload <= 0) { sound('ready'); if (shells && ammo + 1 < now.C) { ammo++; reload = now.L; } else ammo = now.C; }
       if (!(shells && pressed && ammo > (manual ? 0 : 7))) return;
       reload = 0;
     }
-    if (ammo <= 0) { reload = now.L; queue = 0; return; }
+    if (ammo <= 0) { reload = now.L; queue = 0; sound('reload'); return; }
     const mode = parts.Trigger, n = mode[0] === '2' ? 2 : mode[0] === '3' ? 3 : 0;
     if (cool > 0) return;
     if (queue > 0) { fire(); queue--; cool = queue ? 0.07 : n / now.F; return; }
@@ -416,7 +458,7 @@
         heat++; push = 0.35; kick = Math.min(0.05, kick + (1 - Math.max(0, now.S) / 100) * 0.006);
         if (parts.Regulator === 'Burst' && ++ticks % 10 === 0) { gap = 0.15; break; }
       }
-      if (heat >= now.C) { hot = true; rest = 0; }
+      if (heat >= now.C) { hot = true; rest = 0; sound('hot'); }
     } else {
       beamOn = 0; rest += dt;
       if (rest > now.L) heat = Math.max(0, heat - COOLING[parts.Cooling] * dt);
@@ -495,6 +537,7 @@
     if (!manual) autopilot(dt);
     if (keyAim) { aim = Math.max(-1.1, Math.min(0.5, aim + keyAim * dt * 0.9)); mark = { x: GUN.x + Math.cos(aim) * 420, y: GUN.y + Math.sin(aim) * 420 }; }
     if (chassis === 'Beam') beam(dt); else trigger(dt);
+    if (audio) { hum.gain.setTargetAtTime(manual && beams.length ? 0.05 : 0, audio.currentTime, 0.025); humTone.frequency.setTargetAtTime(450 + 1500 * (heat / now.C), audio.currentTime, 0.05); }   // the beam's hum brightens as it heats up
     if (held) quiet += dt;
     if (letGo) held = letGo = false;   // let go after the shot, so the quickest tap still fires
     if (!held) pressed = false;
@@ -757,6 +800,7 @@
     const on = seen && started && !document.hidden;
     if (on && !running) { running = true; last = performance.now(); requestAnimationFrame(frame); }
     if (!on) running = false;
+    if (on) audio?.resume(); else audio?.suspend();
   }
   new IntersectionObserver(([e]) => { seen = e.isIntersecting; run(); }, { threshold: 0.15 }).observe(cv);
   document.addEventListener('visibilitychange', run);
@@ -771,7 +815,8 @@
   function control(on) {
     manual = on; held = pressed = letGo = false; started = true; keyAim = 0;
     root.classList.toggle('is-manual', on);
-    $('[data-take]').textContent = on ? 'Auto-fire' : 'Take control';
+    $('[data-take]').textContent = on ? 'Auto-fire' : 'Take control'; $('[data-mute]').hidden = !on;
+    if (on) wake();
     rearm();
     if (on) cv.focus({ preventScroll: true });
     run();
@@ -799,6 +844,7 @@
     if ('reset' in d) { build = defaults(chassis); update(); }
     if ('take' in d) control(!manual);
     if ('boom' in d) detonate();
+    if ('mute' in d) { muted = !muted; b.textContent = muted ? 'Sound off' : 'Sound on'; b.setAttribute('aria-pressed', String(!muted)); if (audio) level.gain.value = muted ? 0 : VOLUME; }
   });
   // hover or focus a part to see what it would change before you fit it
   const peek = (e) => { const b = e.target.closest?.('[data-part]'); if (b) { const i = Number(b.dataset.part); renderStats(i); describe(i); } };

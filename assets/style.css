@@ -1124,7 +1124,7 @@ i.is-up { color: #8ee6a4; } i.is-down { color: #ff8a8a; }
   .wb__stat i { font-size: 0.78rem; }
   .feature__watch { left: 0.6rem; bottom: 0.6rem; }
   .wb__mode { padding: 0 0.75rem 0.75rem; }
-  .wb__mode button { flex: 1; min-height: 2.75rem; }
+  .wb__mode button { flex: 1; min-height: 2.75rem; padding: 0 0.3rem; white-space: nowrap; }
   .wb__slots { grid-template-columns: repeat(2, 1fr); }
   .wb__hud { gap: 1.1rem; }
   .wb__hud b { font-size: 1.35rem; }
