@@ -242,6 +242,9 @@ PROJECTS = {
         "Auto toggles that run each machine on a timer", "A build mode for laying out the factory",
         "Money and XP from potion sales", "First-person factory management",
     ])],
+    play=dict(game="potion-brewing", title="Brew a potion", ps=[
+        "This is the brewing from Formula and Flask, rebuilt for the web with the same potions, prices, and scoring. The secret amounts change every time.",
+        "Playtesters found the idea confusing at first, so this version crosses out what each appraisal rules out. Perfect a potion and it makes and sells itself."]),
     docs=[("Pitch and planning document", "documents/fafpap.pdf"), ("Game tutorial", "documents/faftut.pdf")],
 ),
 "cavegenerationtool": dict(
