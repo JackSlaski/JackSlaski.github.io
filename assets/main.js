@@ -99,6 +99,17 @@
     if (thumbs.length) render(0, false);
   }
 
+  // featured videos play in place; without JS the button is a normal YouTube link
+  $$('.feature__watch').forEach((a) => a.addEventListener('click', (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    const f = document.createElement('iframe');
+    f.src = `https://www.youtube-nocookie.com/embed/${a.dataset.yt}?autoplay=1&rel=0`;
+    f.title = `${a.dataset.title} video`; f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'; f.allowFullscreen = true;
+    a.parentElement.classList.add('is-playing');
+    a.replaceWith(f); f.focus();
+  }));
+
   // project filters
   const cards = $$('.card');
   $$('[data-filter]').forEach((btn) => btn.addEventListener('click', () => {

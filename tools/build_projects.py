@@ -45,6 +45,7 @@ def head(title, desc, image, slug):
 	<meta property="og:description" content="{E(desc)}" />
 	<meta property="og:image" content="{E(image if image.startswith('http') else 'https://jackslaski.com/' + image)}" />
 	<meta property="og:url" content="https://jackslaski.com/{slug}.html" />
+	<link rel="canonical" href="https://jackslaski.com/{slug}.html" />
 	<meta name="twitter:card" content="summary_large_image" />
 	<meta name="theme-color" content="#0a0c11" />
 	<link rel="icon" href="/favicon.ico" sizes="48x48" />
@@ -52,7 +53,7 @@ def head(title, desc, image, slug):
 	<link rel="preconnect" href="https://fonts.googleapis.com" />
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 	<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-	<link rel="stylesheet" href="assets/style.css?v=2026102704" />
+	<link rel="stylesheet" href="assets/style.css?v=2027010101" />
 	<script>document.documentElement.classList.add('js')</script>
 </head>
 <body data-project="SLUG">
@@ -64,6 +65,7 @@ def head(title, desc, image, slug):
 			<button class="nav__toggle" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Menu"><span></span></button>
 			<nav class="nav__links" id="nav-links" aria-label="Main">
 				<a href="index.html#work">Work</a>
+				<a href="index.html#play">Play</a>
 				<a href="index.html#projects">Projects</a>
 				<a href="index.html#about">About</a>
 				<a href="#contact">Contact</a>
@@ -93,15 +95,15 @@ FOOT = """
 
 	<footer class="footer">
 		<div class="wrap footer__inner">
-			<span>© 2026 Jack Slaski</span>
+			<span>© Jack Slaski</span>
 			<a href="index.html#projects">All projects</a>
 			<button class="footer__secrets" type="button" data-secrets hidden>Secrets</button>
 		</div>
 	</footer>
 
-	<script src="assets/main.js?v=2026102704" defer></script>
-	<script src="assets/secrets.js?v=2026102704" defer></script>
-	<script src="assets/debug.js?v=2026102704" defer></script>
+	<script src="assets/main.js?v=2027010101" defer></script>
+	<script src="assets/secrets.js?v=2027010101" defer></script>
+	<script src="assets/debug.js?v=2027010101" defer></script>
 </body>
 </html>
 """.replace("ARROW", ARROW)
@@ -249,7 +251,7 @@ def render(slug, p, nxt):
 """)
     foot = FOOT
     if p.get("play"):
-        foot = foot.replace('<script src="assets/secrets.js?v=2026102704" defer></script>', f'<script src="assets/secrets.js?v=2026102704" defer></script>\n\t<script src="assets/games/{p["play"]["game"]}.js?v=2026102704" defer></script>')
+        foot = foot.replace('<script src="assets/secrets.js?v=2027010101" defer></script>', f'<script src="assets/secrets.js?v=2027010101" defer></script>\n\t<script src="assets/games/{p["play"]["game"]}.js?v=2027010101" defer></script>')
     out.append(foot)
     return "".join(out)
 
@@ -263,3 +265,6 @@ for i, slug in enumerate(order):
     page = render(slug, PROJECTS[slug], (nxt, PROJECTS[nxt]))
     (ROOT / f"{slug}.html").write_text(page, encoding="utf-8", newline="\n")
     print("built", slug)
+
+urls = "".join(f"  <url><loc>https://jackslaski.com/{u}</loc></url>\n" for u in ["", *(f"{s}.html" for s in order)])
+(ROOT / "sitemap.xml").write_text(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}</urlset>\n', encoding="utf-8", newline="\n")

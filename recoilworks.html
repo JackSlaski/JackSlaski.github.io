@@ -10,6 +10,7 @@
 	<meta property="og:description" content="A modular weapon crafting FPS built solo in Unreal Engine 5 as my MSc master project." />
 	<meta property="og:image" content="https://jackslaski.com/images/site/g/recoilworks-1.jpg" />
 	<meta property="og:url" content="https://jackslaski.com/recoilworks.html" />
+	<link rel="canonical" href="https://jackslaski.com/recoilworks.html" />
 	<meta name="twitter:card" content="summary_large_image" />
 	<meta name="theme-color" content="#0a0c11" />
 	<link rel="icon" href="/favicon.ico" sizes="48x48" />
@@ -17,7 +18,7 @@
 	<link rel="preconnect" href="https://fonts.googleapis.com" />
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 	<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-	<link rel="stylesheet" href="assets/style.css?v=2026102704" />
+	<link rel="stylesheet" href="assets/style.css?v=2027010101" />
 	<script>document.documentElement.classList.add('js')</script>
 </head>
 <body data-project="recoilworks">
@@ -29,6 +30,7 @@
 			<button class="nav__toggle" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Menu"><span></span></button>
 			<nav class="nav__links" id="nav-links" aria-label="Main">
 				<a href="index.html#work">Work</a>
+				<a href="index.html#play">Play</a>
 				<a href="index.html#projects">Projects</a>
 				<a href="index.html#about">About</a>
 				<a href="#contact">Contact</a>
@@ -80,11 +82,23 @@
 			</div>
 		</section>
 
+		<section class="section" id="play">
+			<div class="wrap">
+				<div class="section__head">
+					<div>
+						<p class="label reveal">03 // Play</p>
+						<h2 class="title section__title reveal" style="--d:1">Build a weapon</h2>
+					</div>
+				</div>
+				<div class="play"><div class="play__text reveal"><p>This is the crafting system from Recoil Works rebuilt for the web, with all 93 parts and the same stat calculation as the Unreal version. That makes 62,364 possible weapons.</p><p>Pick a chassis, swap its parts, and watch the range react. Hover over a part to see what it changes, or take control and do the shooting yourself.</p></div><div class="arcade reveal" style="--d:1" data-game="weapon-builder"><p>This mini game needs JavaScript turned on.</p></div></div>
+			</div>
+		</section>
+
 		<section class="section" id="media">
 			<div class="wrap">
 				<div class="section__head">
 					<div>
-						<p class="label reveal">03 // Media</p>
+						<p class="label reveal">04 // Media</p>
 						<h2 class="title section__title reveal" style="--d:1">Gallery</h2>
 					</div>
 				</div>
@@ -99,11 +113,11 @@
 			<div class="wrap">
 				<div class="section__head">
 					<div>
-						<p class="label reveal">04 // Systems</p>
+						<p class="label reveal">05 // Systems</p>
 						<h2 class="title section__title reveal" style="--d:1">What I built</h2>
 					</div>
 				</div>
-				<div class="systems"><div class="system reveal" style="--d:0"><p class="system__num">01</p><h3>Weapon chassis</h3><p>Rifle, launcher, pulse, and beam chassis, each with its own firing model, ammunition rules, and part slots.</p></div><div class="system reveal" style="--d:1"><p class="system__num">02</p><h3>Modular parts</h3><p>Stocks, barrels, triggers, magazines, payloads, propulsion, shells, detonators, dispersal, and dynamics all reshape the finished weapon.</p></div><div class="system reveal" style="--d:2"><p class="system__num">03</p><h3>Projectile behaviours</h3><p>Launcher shells can be lobbed, scuttle, corkscrew, bounce, stick, or wait for a timer, a target, or a manual detonation.</p></div><div class="system reveal" style="--d:0"><p class="system__num">04</p><h3>Stats and balancing</h3><p>Damage, recoil, accuracy, stability, range, fire rate, reload time, and clip size run through one calculation pipeline built on data tables, so new parts slot in without new code.</p></div><div class="system reveal" style="--d:1"><p class="system__num">05</p><h3>Builder UI</h3><p>Inspect parts, compare a temporary build against the current one, manage inventory, duplicate builds, and preview every change.</p></div><div class="system reveal" style="--d:2"><p class="system__num">06</p><h3>Testing loop</h3><p>Build a weapon, take it into a test range, judge how it performs, then go back and change parts.</p></div></div>
+				<div class="systems"><div class="system reveal" style="--d:0"><p class="system__num">01</p><h3>Weapon chassis</h3><p>Rifle, launcher, and beam, each with its own firing model, ammunition rules, and part slots.</p></div><div class="system reveal" style="--d:1"><p class="system__num">02</p><h3>Modular parts</h3><p>93 parts across 12 slot types, from stocks and barrels to payloads, lenses, and detonators. That&#x27;s enough for 62,364 different weapons.</p></div><div class="system reveal" style="--d:2"><p class="system__num">03</p><h3>Projectile behaviours</h3><p>Launcher shells can be lobbed, scuttle, corkscrew, bounce, stick, or wait for a timer, a target, or a manual detonation.</p></div><div class="system reveal" style="--d:0"><p class="system__num">04</p><h3>Stats and balancing</h3><p>Damage, range, fire rate, reload time, accuracy, stability, and clip size run through one calculation pipeline built on data tables, so new parts slot in without new code.</p></div><div class="system reveal" style="--d:1"><p class="system__num">05</p><h3>Builder UI</h3><p>Inspect parts, compare a temporary build against the current one, manage inventory, duplicate builds, and preview every change.</p></div><div class="system reveal" style="--d:2"><p class="system__num">06</p><h3>Testing loop</h3><p>Build a weapon, take it into a test range, judge how it performs, then go back and change parts.</p></div></div>
 			</div>
 		</section>
 
@@ -135,14 +149,15 @@
 
 	<footer class="footer">
 		<div class="wrap footer__inner">
-			<span>© 2026 Jack Slaski</span>
+			<span>© Jack Slaski</span>
 			<a href="index.html#projects">All projects</a>
 			<button class="footer__secrets" type="button" data-secrets hidden>Secrets</button>
 		</div>
 	</footer>
 
-	<script src="assets/main.js?v=2026102704" defer></script>
-	<script src="assets/secrets.js?v=2026102704" defer></script>
-	<script src="assets/debug.js?v=2026102704" defer></script>
+	<script src="assets/main.js?v=2027010101" defer></script>
+	<script src="assets/secrets.js?v=2027010101" defer></script>
+	<script src="assets/games/weapon-builder.js?v=2027010101" defer></script>
+	<script src="assets/debug.js?v=2027010101" defer></script>
 </body>
 </html>
