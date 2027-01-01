@@ -2,8 +2,8 @@
 // The chassis, parts, and stat changes come from the game's own data tables, and run through the same
 // calculation (slot by slot, in order, rounding the clip up). The range is a 2D version of the game's, using
 // behaviour values from its Blueprints. Recoil feel, burst gaps, and overheating are approximations.
-// Eight parts are corrected here because their table entry contradicts their own description (e.g. adding 0.96
-// fire rate instead of multiplying by it): Weighted, Precision, Ricochet, Dampening (launcher), Exhaust Port,
+// Eight parts use the design document's values, because their table entry has a slip (e.g. adding 0.96 fire rate
+// instead of multiplying by it): Weighted, Precision, Ricochet, Dampening (launcher), Exhaust Port,
 // Full Auto (launcher), Wide, and Siphon.
 (() => {
   const root = document.querySelector('[data-game="weapon-builder"]');
@@ -154,7 +154,7 @@
           ["Electric", "D*0.45 R*0.95 F*0.9 S-3 C*0.85", "Converts the beam into conductive energy that chains between nearby enemies, greatly improving group pressure at the cost of direct damage, firing speed, thermal capacity, and sustained control."],
           ["Fire", "D*0.72 R*0.92 F*0.92 L+0.1 S-2 C*0.9", "Converts the beam into incendiary energy that ignites targets and applies damage over time, sacrificing immediate damage, effective range, firing speed, cooling responsiveness, and thermal capacity."],
           ["Freeze", "D*0.58 R*0.95 F*0.88 L+0.15 A+1 S+2 C*0.85", "Converts the beam into cryogenic energy that slows or freezes targets under sustained exposure, heavily reducing direct damage, firing speed, and thermal capacity in exchange for reliable crowd control."],
-          ["Siphon", "D*0.75 R*0.85 F*0.88 L+0.2 A-4 C*0.8", "Redirects a small portion of energy dealt to valid enemies back into the wielder, restoring health while substantially reducing damage, range, firing speed, thermal capacity, and sustained control."],
+          ["Siphon", "D*0.75 R*0.85 F*0.88 L+0.2 S-4 C*0.8", "Redirects a small portion of energy dealt to valid enemies back into the wielder, restoring health while substantially reducing damage, range, firing speed, thermal capacity, and sustained control."],
         ],
       },
     },
@@ -198,10 +198,11 @@
         <div class="wb__tools"><button class="cave__chip" type="button" data-random>Random build</button><button class="cave__chip" type="button" data-reset>Reset</button></div>
       </div>
       <div class="wb__range" data-screen>
-        <canvas tabindex="0" aria-label="Test range. Your weapon fires at a row of yellow target dummies. Take control to aim with the pointer or the up and down arrows, and fire with Space."></canvas>
-        <div class="wb__hud"><p><span data-ammoname>Clip</span><b data-ammo>50</b></p><p><span>Mode</span><b data-mode>Auto</b></p><p><span>DPS</span><b data-dps>0</b></p></div>
+        <canvas tabindex="0" aria-label="Test range. Your weapon works through a set of yellow target dummies. Take control to aim with the pointer or the up and down arrows, and fire with Space."></canvas>
+        <div class="wb__hud"><p><span data-ammoname>Clip</span><b data-ammo>50</b></p><p><span>DPS</span><b data-dps>0</b></p><p><span>Targets</span><b data-left>0</b></p><p><span>Time</span><b data-time>0.0</b></p></div>
         <div class="wb__mode"><button class="wb__boom" type="button" data-boom hidden>Detonate</button><button class="wb__take" type="button" data-take></button></div>
       </div>
+      <div class="wb__sets" role="group" aria-label="Target set" data-sets></div>
       <div class="wb__bench">
         <div class="wb__left">
           <div class="wb__slots" role="group" aria-label="Part slots" data-slots></div>
@@ -232,6 +233,9 @@
   function renderSlots() {
     $('[data-slots]').innerHTML = Object.keys(CHASSIS[chassis].slots).map((s) => `<button type="button" data-slot="${s}" aria-pressed="${s === slot}"><span>${s}</span><b>${parts[s]}</b></button>`).join('');
   }
+  function renderSets() {
+    $('[data-sets]').innerHTML = Object.entries(SETS).map(([name, [about]]) => `<button type="button" data-set="${name}" aria-pressed="${name === set}"><b>${name}</b><span>${about}</span>${times[name] ? `<i>Best ${times[name].time.toFixed(1)}s: ${times[name].build}</i>` : '<i>Not cleared yet</i>'}</button>`).join('');
+  }
   function update(all) {
     now = stats(chassis, build); parts = names(chassis, build);
     if (all) {
@@ -243,36 +247,59 @@
   }
 
   // ---------- test range ----------
-  // Target health, respawn time, blast, chain, burn, freeze, spooling, beam, bounce, and speed values are the game's,
-  // read from its Blueprints. Distances run at PX to the metre and sizes at M to the metre, so targets stay big enough to see.
+  // Target health, blast, chain, burn, freeze, spooling, beam, bounce, and speed values are the game's, read from its
+  // Blueprints. Headshots, armour, runners, and target sets are new here: the game's playtesters asked for them. Distances run at PX to the metre and sizes at M to the metre, so targets stay big enough to see.
   const W = 960, H = 340, FLOOR = H - 44, PX = 9, M = 32, GUN = { x: 56, y: FLOOR - 64 };
   const at = (m) => GUN.x + m * PX, rand = (a, b) => a + Math.random() * (b - a);
-  const LEDGE = { x: at(42), y: 168, w: 22 * PX, h: 14 }, CRATE = { x: at(71), y: FLOOR - 36, w: 42, h: 36 };
+  const LEDGE = { x: at(42), y: 198, w: 22 * PX, h: 14 }, CRATE = { x: at(71), y: FLOOR - 36, w: 42, h: 36 };
   const SOLID = [LEDGE, CRATE, { x: -80, y: FLOOR, w: W + 160, h: 90 }, { x: -80, y: -80, w: W + 160, h: 92 }, { x: W - 6, y: -60, w: 90, h: H + 120 }, { x: -80, y: -60, w: 80, h: H + 120 }];
-  const HP = 100, RESPAWN = 10, CONE = Math.PI / 180 * (M / PX);   // CONE: one degree in the game, as it looks at this scale
+  const CONE = Math.PI / 180 * (M / PX);   // one degree in the game, as it looks at this scale
   const PELLETS = /Scatter/, SPEED = { 'Turbo Rocket': 1.5, 'Super Slow': 1 / 1.5 };
   const COOLING = { Standard: 30, 'Expanded Sink': 30, 'Rapid Vent': 40, 'Responsive Sink': 20, 'Phase-Change': 70 };   // heat lost a second
   const EMIT = { Standard: '#ffcb00', Overcharged: '#ff4519', 'Long Range': '#00c4ff', Stabilised: '#b37cff', Efficient: '#3fff89' };
-  const MODE = { 'Full Auto': 'Auto', 'Semi Auto': 'Semi', '2-Round Burst': '2 burst', '3-Round Burst': '3 burst', Spooling: 'Spool' };
+  // armour comes off every hit, so it punishes weapons that do a little damage often. Its helmet stops headshots too
+  const KINDS = { dummy: { max: 100, armour: 0, size: 1 }, heavy: { max: 100, armour: 6, size: 1.15 }, runner: { max: 40, armour: 0, size: 0.78 } };
+  const HEAD = 1.5, LIMIT = 120;   // headshot bonus, and how long a build gets to clear a set
+  // each set suits a different kind of weapon. Targets are [metres, kind, on the upper floor, metres they move each way]
+  const SETS = {
+    Mixed: ['A bit of everything', [13, 'dummy', 0, 0], [20, 'runner', 0, 2], [29, 'dummy', 0, 0], [45, 'dummy', 1, 0], [50, 'runner', 0, 3], [54, 'heavy', 1, 0], [61, 'dummy', 1, 0], [81, 'heavy', 0, 0], [93, 'dummy', 0, 1.5]],
+    Crowd: ['Small and bunched up', ...[14, 17, 20, 31, 34, 37].map((m) => [m, 'runner', 0, 1]), ...[45, 48, 51].map((m) => [m, 'runner', 1, 0.5]), ...[53, 56, 59].map((m) => [m, 'runner', 0, 1])],
+    Armour: ['Every hit loses 6 damage', [16, 'heavy', 0, 0], [31, 'heavy', 0, 1], [47, 'heavy', 1, 0], [60, 'heavy', 1, 0], [84, 'heavy', 0, 1]],
+    'Long shot': ['Nothing closer than 60m', [60, 'dummy', 1, 0], [67, 'dummy', 0, 0], [80, 'runner', 0, 2], [87, 'dummy', 0, 0], [94, 'dummy', 0, 1]],
+  };
   let view = W, px = 1;   // phones see the first 60 metres, so it stays readable. px is one screen pixel in range units
-  const dummy = (m, floor, sway = 0) => ({ home: at(m), x: at(m), y: floor, sway: sway * PX, t: m, hp: HP, down: 0, born: 1, burn: 0, burnAt: 0, cold: 0, flash: 0, rot: 0, spin: 0 });
-  const targets = [dummy(13, FLOOR), dummy(21, FLOOR, 1.5), dummy(30, FLOOR), dummy(46, LEDGE.y), dummy(54, LEDGE.y), dummy(62, LEDGE.y), dummy(80, FLOOR), dummy(93, FLOOR, 1.5)];
+  let set = 'Mixed', targets = [], time = 0, clear = 0, won = null, times = {};
+  try { const b = JSON.parse(localStorage.getItem('jackslaski-range')) || {}; for (const k in SETS) if (b[k]?.time > 0 && /^[\w ,-]+$/.test(b[k].build)) times[k] = b[k]; } catch { /* no saved times */ }
   let shots = [], fx = [], bits = [], nums = [], log = [], beams = [];
-  let aim = -0.05, mark = { x: 400, y: 200 }, kick = 0, ammo = 50, cool = 0, reload = 0, queue = 0, spool = 0, held = false, pressed = false, manual = false;
-  let heat = 0, rest = 0, hot = false, beamOn = 0, tick = 0, ticks = 0, gap = 0, auto = 0, lull = 0, shake = 0, turn = 0, clock = 0;
+  let aim = -0.05, mark = { x: 400, y: 200 }, kick = 0, ammo = 50, cool = 0, reload = 0, queue = 0, spool = 0, held = false, pressed = false, letGo = false, manual = false;
+  let heat = 0, rest = 0, hot = false, beamOn = 0, tick = 0, ticks = 0, gap = 0, auto = 0, quiet = 0, shake = 0, turn = 0, clock = 0;
 
   function rearm() {
     ammo = now.C; cool = reload = queue = spool = heat = rest = beamOn = tick = ticks = gap = 0; hot = false; shots = []; beams = []; log = [];
     $('[data-boom]').hidden = parts.Detonator !== 'Manual';
-    $('[data-mode]').textContent = chassis === 'Beam' ? (parts.Regulator === 'Burst' ? 'Burst' : 'Beam') : MODE[parts.Trigger];
-    if (!targets.some(canReach)) targets.forEach((t) => t.down && stand(t));   // a new build always has something to shoot
+    setup();
     if (!running) draw();
+  }
+
+  // stand the whole set up, and start the clock again
+  function setup() {
+    targets = SETS[set].slice(1).map(([m, kind, upper, sway], i) => ({ ...KINDS[kind], hp: KINDS[kind].max, home: at(m), x: at(m), y: upper ? LEDGE.y : FLOOR, vy: 0, sway: sway * PX, t: m, down: 0, born: -i * 0.3, burn: 0, burnAt: 0, cold: 0, flash: 0, rot: 0, spin: 0 }));
+    time = clear = quiet = 0;
+  }
+  function finish() {
+    const build = { Rifle: [parts.Barrel, parts.Payload], Launcher: [parts.Barrel, parts.Payload], Beam: [parts.Lens, parts.Payload] }[chassis].join(', ') + ` ${chassis.toLowerCase()}`;
+    const left = targets.filter((t) => !t.down).length;
+    clear = 3.5; won = { time, left, record: !left && (!times[set] || time < times[set].time) };
+    if (!won.record) return;
+    times[set] = { time, build };
+    try { localStorage.setItem('jackslaski-range', JSON.stringify(times)); } catch { /* private window */ }
+    renderSets();
   }
 
   const inBox = (b, x, y, r = 0) => x > b.x - r && x < b.x + b.w + r && y > b.y - r && y < b.y + b.h + r;
   const solidAt = (x, y) => SOLID.find((b) => inBox(b, x, y));
-  const targetAt = (x, y, r, skip) => targets.find((t) => !t.down && !skip.has(t) && Math.abs(x - t.x) < 11 + r && y > t.y - 53 - r && y < t.y + r);
-  const reach = (t, x, y) => Math.hypot(Math.max(0, Math.abs(x - t.x) - 9), y - Math.max(t.y - 48, Math.min(t.y - 4, y)));   // how far a point is from a target's body
+  const targetAt = (x, y, r, skip) => targets.find((t) => !t.down && t.born > 0.3 && !skip.has(t) && Math.abs(x - t.x) < 11 * t.size + r && y > t.y - 53 * t.size - r && y < t.y + r);
+  const reach = (t, x, y) => Math.hypot(Math.max(0, Math.abs(x - t.x) - 9 * t.size), y - Math.max(t.y - 48 * t.size, Math.min(t.y - 4, y)));   // how far a point is from a target's body
   const colour = () => (parts.Emitter && parts.Payload === 'Raw Energy' ? EMIT[parts.Emitter] : PAYLOAD[parts.Payload]);
 
   // a lobbed rocket arcs onto the spot you're aiming at
@@ -288,17 +315,21 @@
   const sparks = (x, y, n, col, v = 140) => { for (let i = 0; i < n; i++) { const a = rand(0, 7), s = rand(0.3, 1) * v; bit({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 30, g: 420, life: rand(0.15, 0.4), size: rand(1, 2.2), col, glow: true }); } };
 
   // ---------- damage ----------
-  function hurt(t, dmg) {
+  function hurt(t, dmg, { head = false, burn = false } = {}) {
     if (t.down || dmg <= 0) return;
+    const full = head ? dmg * HEAD : dmg;
+    dmg = burn ? full : Math.max(full * 0.3, full - t.armour);   // armour never blocks more than 70%, and doesn't stop a burn
+    quiet = 0;
+    const look = head ? 'head' : dmg < full * 0.6 ? 'block' : '';
     t.hp -= dmg; if (t.flash < -0.16) t.flash = 0.06; t.spin += Math.min(8, 1.2 + dmg * 0.2); log.push([clock, dmg]);
-    const last = nums.find((n) => n.t === t && n.age < (chassis === 'Beam' ? 0.22 : 0.06));
-    if (last) last.v += dmg; else nums.push({ t, x: t.x + rand(-13, 13), y: t.y - 68, v: dmg, age: 0 });
+    const last = nums.find((n) => n.t === t && n.look === look && n.age < (chassis === 'Beam' ? 0.22 : 0.06));
+    if (last) last.v += dmg; else nums.push({ t, x: t.x + rand(-13, 13), y: t.y - 68 * t.size, v: dmg, age: 0, look });
     if (t.hp > 0) return;
-    t.down = RESPAWN; t.burn = t.cold = 0;
+    t.down = 0.001; t.burn = t.cold = 0;
     for (let i = 0; i < 16; i++) bit({ x: t.x + rand(-9, 9), y: t.y - rand(6, 48), vx: rand(-40, 130), vy: rand(-190, -30), g: 620, life: rand(0.45, 0.85), size: rand(2, 4.5), col: i % 3 ? '#ffc21a' : '#c98200', land: t.y });
   }
-  function hit(t, dmg) {
-    hurt(t, dmg);
+  function hit(t, dmg, head) {
+    hurt(t, dmg, { head });
     const p = parts.Payload;
     if (p === 'Fire' && !t.down) { t.burn = 12; t.burnAt = t.burnAt > 0 ? t.burnAt : 0.5; }   // 12 ticks, half a second apart
     if (p === 'Freeze' && !t.down) t.cold = 2.5;
@@ -329,7 +360,7 @@
     let dx = Math.cos(a), dy = Math.sin(a), mult = 1, wall = false;
     for (let left = now.R * PX; left > 0; left -= 3) {
       const nx = x + dx * 3, ny = y + dy * 3, t = targetAt(nx, ny, wide, seenBy), b = solidAt(nx, ny);
-      if (t) { seenBy.add(t); hits.push([t, mult]); if (hits.length >= pierce) { x = nx + dx * 6; y = ny + dy * 6; break; } }
+      if (t) { seenBy.add(t); hits.push([t, mult, !t.armour && ny < t.y - 39 * t.size]); if (hits.length >= pierce) { x = nx + dx * 6; y = ny + dy * 6; break; } }
       if (b) {
         if (bounce-- <= 0) { wall = true; break; }
         pts.push([x, y]); mult *= keep;
@@ -352,7 +383,7 @@
       const n = PELLETS.test(parts.Barrel) ? 5 : 1;
       for (let i = 0; i < n; i++) {
         const r = trace(m.x, m.y, m.a + spread(), { bounce: parts.Payload === 'Ricochet' ? 1 : 0 });
-        r.hits.forEach(([t]) => hit(t, now.D / n));
+        r.hits.forEach(([t, , head]) => hit(t, now.D / n, head));
         fx.push({ kind: 'tracer', pts: r.pts, age: 0, life: 0.07 });
         if (r.wall) { sparks(r.x, r.y, 4, '#ffd9a0', 90); bit({ x: r.x, y: r.y, vy: -14, life: 0.5, size: 6, smoke: true }); } else if (r.hits.length) sparks(r.x - 8, r.y, 2, colour(), 80);
       }
@@ -394,7 +425,7 @@
       beams = rays;
       const grow = parts.Regulator === 'Escalating' ? 1 + 0.15 * Math.min(3, Math.floor(beamOn)) : 1;   // a step up every second
       for (tick += dt * now.F; tick >= 1 && heat < now.C; tick--) {
-        for (const r of rays) { r.hits.forEach(([t, k]) => hit(t, now.D * k * grow * (lens === 'Prism' ? 0.33 : 1))); if (Math.random() < 0.5) sparks(r.x, r.y, 1, colour(), 110); }
+        for (const r of rays) { r.hits.forEach(([t, k, head]) => hit(t, now.D * k * grow * (lens === 'Prism' ? 0.33 : 1), head)); if (Math.random() < 0.5) sparks(r.x, r.y, 1, colour(), 110); }
         heat++; kick = Math.min(0.05, kick + (1 - Math.max(0, now.S) / 100) * 0.006);
         if (parts.Regulator === 'Burst' && ++ticks % 10 === 0) { gap = 0.15; break; }
       }
@@ -449,13 +480,19 @@
   const NONE = new Set();
   const detonate = () => { shots.forEach(explode); shots = []; };
 
-  // on its own, the weapon works its way along the targets it can reach
-  const canReach = (t) => !t.down && t.x < view - 12 && (manual || t.x - GUN.x < now.R * PX);
+  // on its own, the weapon works its way from the nearest target to the furthest. Rifles go for the head when their
+  // spread at that distance is no wider than the head, so accuracy decides how far away they can do it
+  const blocked = (x, y) => { for (let k = 0.2; k < 0.97; k += 0.015) { const X = GUN.x + (x - GUN.x) * k, Y = GUN.y + (y - GUN.y) * k; if (inBox(LEDGE, X, Y, 2) || inBox(CRATE, X, Y, 2)) return true; } return false; };
+  function aimAt(t) {
+    const sure = chassis === 'Rifle' && !t.armour && (1 - Math.min(100, now.A) / 100) * 2 * CONE * (t.x - GUN.x) < 8 * t.size;
+    return [sure ? 46 : 24, 34, 46].map((up) => t.y - up * t.size).find((y, i) => i === 2 || parts.Propulsion === 'Lobbed' || !blocked(t.x, y));
+  }
+  const canReach = (t) => !t.down && t.born > 0.3 && t.home + t.sway < Math.min(view - 44, GUN.x + now.R * PX);
   function autopilot(dt) {
-    const t = targets.find(canReach);
+    const t = targets.filter(canReach).sort((a, b) => a.x - b.x)[0];
     held = false;
     if (t) {
-      const y = t.y - (parts.Propulsion === 'Lobbed' ? 26 : 38), k = Math.min(1, dt * 8);
+      const y = aimAt(t), k = Math.min(1, dt * 8);
       mark.x += (t.x - mark.x) * k; mark.y += (y - mark.y) * k;
       const a = Math.atan2(y - GUN.y, t.x - GUN.x) + kick * 0.85;
       aim += (a - aim) * k;
@@ -471,23 +508,28 @@
     if (!manual) autopilot(dt);
     if (keyAim) { aim = Math.max(-1.1, Math.min(0.5, aim + keyAim * dt * 0.9)); mark = { x: GUN.x + Math.cos(aim) * 420, y: GUN.y + Math.sin(aim) * 420 }; }
     if (chassis === 'Beam') beam(dt); else trigger(dt);
+    if (!clear && (time || held)) { time += dt; quiet += dt; }
+    if (letGo) held = letGo = false;   // let go after the shot, so the quickest tap still fires
     if (!held) pressed = false;
     if (held) turn += dt * 30;
     kick *= Math.exp(-dt * 9); shake *= Math.exp(-dt * 12);
     moveShots(dt);
     for (const t of targets) {
+      const floor = t.y <= LEDGE.y && inBox(LEDGE, t.x, LEDGE.y + 1, 4) ? LEDGE.y : inBox(CRATE, t.x, FLOOR - 1, 12) ? CRATE.y : FLOOR;
+      if (t.y < floor) { t.vy += 900 * dt; t.y = Math.min(floor, t.y + t.vy * dt); } else { t.vy = 0; t.y = Math.max(floor, t.y - 240 * dt); }   // drop off the ledge, or hop the crate
       t.flash -= dt;
-      if (t.down) { t.down -= dt; if (t.down <= 0) stand(t); continue; }
+      if (t.down) { t.down += dt; continue; }
       const slow = t.cold > 0 ? 0.5 : 1;   // frozen targets run at half speed
       t.born = Math.min(1, t.born + dt * 4); t.cold -= dt;
-      if (t.burn > 0 && (t.burnAt -= dt) <= 0) { t.burnAt = 0.5; t.burn--; hurt(t, now.D * 0.05); if (t.down) continue; }
+      if (t.burn > 0 && (t.burnAt -= dt) <= 0) { t.burnAt = 0.5; t.burn--; hurt(t, now.D * 0.05, { burn: true }); if (t.down) continue; }
       if (t.burn > 0 && Math.random() < 0.5) bit({ x: t.x + rand(-9, 9), y: t.y - rand(4, 46), vy: rand(-70, -35), life: rand(0.25, 0.5), size: rand(2, 4.5), col: Math.random() < 0.5 ? '#ff7a1a' : '#ffc53d', glow: true });
       t.spin += (-t.rot * 110 - t.spin * 5) * dt * slow; t.rot = Math.max(-0.55, Math.min(0.55, t.rot + t.spin * dt * slow));
       t.t += dt * slow; t.x = t.home + Math.sin(t.t * 0.9) * t.sway;
     }
-    // once everything you can reach is down, give it a moment and stand them all back up
-    lull = targets.some(canReach) ? 0 : lull + dt;
-    if (lull > 3) { targets.forEach((t) => t.down && stand(t)); lull = 0; }
+    // nobody gets back up until the whole set is down. Targets you can't reach slide closer once the rest are gone,
+    // and so does everyone left if nothing has landed for a while
+    const left = targets.filter((t) => !t.down);
+    if (clear || !left.length || time > LIMIT) { if (!clear) finish(); if ((clear -= dt) <= 0) setup(); } else if (left.every((t) => t.born >= 1) && (quiet > 6 || !left.some(canReach))) left.forEach((t) => { t.home = Math.max(Math.min(t.home, at(14)), t.home - 5 * PX * dt); });
     fx = fx.filter((f) => (f.age += dt) < f.life);
     nums = nums.filter((n) => (n.age += dt) < 0.9);
     for (const b of bits) {
@@ -498,7 +540,6 @@
     bits = bits.filter((b) => b.age < b.life);
     log = log.filter((l) => clock - l[0] < 3);
   }
-  const stand = (t) => { t.down = 0; t.hp = HP; t.born = 0; t.rot = t.spin = 0; };
 
   // ---------- drawing ----------
   const bg = document.createElement('canvas');
@@ -548,20 +589,27 @@
   const oval = (fill, x, y, rx, ry, stroke) => { cx.fillStyle = fill; cx.beginPath(); cx.ellipse(x, y, rx, ry, 0, 0, 7); cx.fill(); if (stroke) cx.stroke(); };
 
   function drawTarget(t) {
-    oval('rgba(6,8,11,0.45)', t.x + 5, t.y + 0.5, 19, 3.5);
-    oval(ramp(cx, t.x - 15, 0, t.x + 15, 0, '#ffd34d', '#f0a400', '#8f5d00'), t.x, t.y - 2, 15, 3.6);
-    const gone = t.down ? (RESPAWN - t.down) / 0.3 : 0;
-    if (gone >= 1) return;
-    cx.save(); cx.translate(t.x, t.y - 4); cx.rotate(t.rot + gone * 1.1); cx.scale(1, t.down ? 1 : 0.2 + 0.8 * t.born); cx.globalAlpha = 1 - gone;
+    const z = t.size; oval('rgba(6,8,11,0.45)', t.x + 5, t.y + 0.5, 19 * z, 3.5);
+    oval(ramp(cx, t.x - 15, 0, t.x + 15, 0, '#ffd34d', '#f0a400', '#8f5d00'), t.x, t.y - 2, 15 * z, 3.6 * z);
+    const gone = t.down / 0.3;
+    if (gone >= 1 || t.born <= 0) return;
+    cx.save(); cx.translate(t.x, t.y - 4); cx.rotate(t.rot + gone * 1.1); cx.scale(z, t.down ? z : z * (0.2 + 0.8 * t.born)); cx.globalAlpha = 1 - gone;
     const skin = ramp(cx, -11, 0, 11, 0, '#ffe68a', '#ffc524', '#f0a300', '#9c6400');
     cx.fillStyle = skin; cx.beginPath(); cx.roundRect(-11, -34, 22, 34, 11); cx.fill(); oval(skin, 0, -42, 8.5, 6.8);
     cx.fillStyle = ramp(cx, 0, -34, 0, 0, 'rgba(255,255,255,0.12)', 'rgba(60,30,0,0.35)'); cx.beginPath(); cx.roundRect(-11, -34, 22, 34, 11); cx.fill();
     oval('rgba(255,255,255,0.5)', -5, -22, 1.7, 7); oval('rgba(255,255,255,0.55)', -3, -44, 2.6, 1.6);
+    if (t.armour) {
+      const steel = ramp(cx, -12, 0, 12, 0, '#dfe5ee', '#9aa4b5', '#525c6c'); cx.strokeStyle = '#1b2028'; cx.lineWidth = 1;
+      cx.fillStyle = steel; cx.beginPath(); cx.roundRect(-12.5, -30, 25, 19, 5); cx.fill(); cx.stroke();
+      cx.beginPath(); cx.ellipse(0, -43.5, 9.8, 7.8, 0, Math.PI, 0); cx.closePath(); cx.fill(); cx.stroke();
+      cx.fillStyle = '#ff5a36'; cx.fillRect(-3, -25, 6, 9);
+    }
     const tint = t.flash > 0 ? 'rgba(255,255,255,0.75)' : t.cold > 0 ? 'rgba(120,196,255,0.62)' : '';
     if (tint) { cx.fillStyle = tint; cx.beginPath(); cx.roundRect(-11, -34, 22, 34, 11); cx.fill(); oval(tint, 0, -42, 8.5, 6.8); }
     cx.restore();
-    if (t.down || t.hp >= HP) return;
-    cx.fillStyle = 'rgba(8,10,14,0.85)'; cx.fillRect(t.x - 18, t.y - 64, 36, 6); cx.fillStyle = '#5d636d'; cx.fillRect(t.x - 17, t.y - 63, 34, 4); cx.fillStyle = '#1c9be8'; cx.fillRect(t.x - 17, t.y - 63, 34 * Math.max(0, t.hp / HP), 4);
+    if (t.down || t.hp >= t.max) return;
+    const top = t.y - 64 * z;
+    cx.fillStyle = 'rgba(8,10,14,0.85)'; cx.fillRect(t.x - 18, top, 36, 6); cx.fillStyle = '#5d636d'; cx.fillRect(t.x - 17, top + 1, 34, 4); cx.fillStyle = '#1c9be8'; cx.fillRect(t.x - 17, top + 1, 34 * Math.max(0, t.hp / t.max), 4);
   }
 
   function drawGun() {
@@ -643,6 +691,8 @@
       cx.restore();
     }
     drawGun();
+    const wait = reload > 0 ? 1 - reload / now.L : hot ? 2 - (2 * heat) / now.C : 0;   // reloading, or cooling down
+    if (wait > 0) { cx.fillStyle = 'rgba(8,10,14,0.85)'; cx.fillRect(GUN.x - 30, GUN.y - 44, 60, 7); cx.fillStyle = hot ? '#ff5a36' : '#e8ecf3'; cx.fillRect(GUN.x - 29, GUN.y - 43, 58 * Math.min(1, wait), 5); }
 
     cx.globalCompositeOperation = 'lighter'; cx.lineJoin = 'round';
     const path = (pts) => { cx.beginPath(); pts.forEach(([x, y]) => cx.lineTo(x, y)); cx.stroke(); };
@@ -676,11 +726,21 @@
     for (const b of bits) if (!b.glow && !b.smoke) { cx.globalAlpha = Math.min(1, 2 - (2 * b.age) / b.life); cx.fillStyle = b.col; cx.fillRect(b.x - b.size / 2, b.y - b.size / 2, b.casing ? b.size * 2 : b.size, b.size); }
     cx.textAlign = 'center'; cx.lineJoin = 'round';
     for (const n of nums) {
-      const k = n.age / 0.9, size = Math.max(15, 13 * px) * (1 - k * 0.45);
-      cx.globalAlpha = Math.min(1, 2 - 2 * k); cx.font = `700 ${size}px "Barlow Condensed", sans-serif`; cx.lineWidth = 3; cx.strokeStyle = '#071018'; cx.fillStyle = '#4cc0ff';
+      const k = n.age / 0.9, size = Math.max(15, 13 * px) * (1 - k * 0.45) * (n.look === 'head' ? 1.25 : 1);
+      cx.globalAlpha = Math.min(1, 2 - 2 * k); cx.font = `700 ${size}px "Barlow Condensed", sans-serif`; cx.lineWidth = 3; cx.strokeStyle = '#071018'; cx.fillStyle = { head: '#ffd34d', block: '#aab3c2' }[n.look] || '#4cc0ff';
       const y = n.y - k * 42, v = `-${n.v.toFixed(1)}`; cx.strokeText(v, n.x, y); cx.fillText(v, n.x, y);
     }
-    cx.globalAlpha = 1; cx.restore();
+    cx.globalAlpha = 1;
+    if (clear) {
+      const big = Math.max(34, 24 * px), small = Math.max(17, 14 * px), mid = view / 2, lines = won.left ? ['Out of time', `${won.left} still standing`] : [`Cleared in ${won.time.toFixed(1)}s`, won.record ? 'New best time' : `Best: ${times[set].time.toFixed(1)}s`];
+      cx.globalAlpha = Math.min(1, (3.5 - clear) * 6, clear * 4);
+      cx.font = `800 ${big}px "Barlow Condensed", sans-serif`; const wide = cx.measureText(lines[0]).width + 56;
+      cx.fillStyle = 'rgba(10,12,17,0.92)'; cx.fillRect(mid - wide / 2, 64, wide, big + small + 34); cx.fillStyle = '#ff5a36'; cx.fillRect(mid - wide / 2, 64, wide, 3);
+      cx.fillStyle = '#f2f5fa'; cx.fillText(lines[0], mid, 64 + big + 8); cx.font = `600 ${small}px "Barlow Condensed", sans-serif`; cx.fillStyle = won.record ? '#ffb8a6' : '#c9d0db'; cx.fillText(lines[1], mid, 64 + big + small + 17);
+      cx.globalAlpha = 1;
+    }
+    cx.restore();
+    $('[data-left]').textContent = `${targets.filter((t) => !t.down).length} / ${targets.length}`; $('[data-time]').textContent = `${(clear ? won.time : time).toFixed(1)}s`;
     $('[data-dps]').textContent = Math.round(log.reduce((n, l) => n + l[1], 0) / 3);
     $('[data-ammo]').textContent = chassis === 'Beam' ? (hot ? 'Overheated' : `${Math.round((heat / now.C) * 100)}%`) : reload > 0 && parts.Magazine !== 'Shell Loading' ? 'Reloading' : `${ammo} / ${now.C}`;
   }
@@ -708,23 +768,24 @@
   new ResizeObserver(fit).observe(cv);
 
   function control(on) {
-    manual = on; held = pressed = false; started = true; keyAim = 0;
+    manual = on; held = pressed = letGo = false; started = true; keyAim = 0;
     root.classList.toggle('is-manual', on);
     $('[data-take]').textContent = on ? 'Auto-fire' : 'Take control';
+    rearm();
     if (on) cv.focus({ preventScroll: true });
     run();
   }
   const point = (e) => { const r = cv.getBoundingClientRect(), k = view / r.width; mark = { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; aim = Math.max(-1.1, Math.min(0.5, Math.atan2(mark.y - GUN.y, Math.max(20, mark.x - GUN.x)))); };
   cv.addEventListener('pointermove', (e) => manual && point(e));
-  cv.addEventListener('pointerdown', (e) => { if (!manual) return; point(e); held = pressed = true; cv.setPointerCapture(e.pointerId); });
-  for (const ev of ['pointerup', 'pointercancel']) cv.addEventListener(ev, () => { if (manual) held = false; });
+  cv.addEventListener('pointerdown', (e) => { if (!manual) return; point(e); held = pressed = true; letGo = false; cv.setPointerCapture(e.pointerId); });
+  for (const ev of ['pointerup', 'pointercancel']) cv.addEventListener(ev, () => { if (manual) letGo = true; });
   cv.addEventListener('keydown', (e) => {
     if (!manual) return;
-    if (e.key === ' ') { e.preventDefault(); if (!e.repeat) held = pressed = true; }
+    if (e.key === ' ') { e.preventDefault(); if (!e.repeat) { held = pressed = true; letGo = false; } }
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); keyAim = e.key === 'ArrowUp' ? -1 : 1; }
     if (e.key.toLowerCase() === 'e' && parts.Detonator === 'Manual') detonate();
   });
-  cv.addEventListener('keyup', (e) => { if (e.key === ' ') held = false; if (e.key.startsWith('Arrow')) keyAim = 0; });
+  cv.addEventListener('keyup', (e) => { if (e.key === ' ') letGo = true; if (e.key.startsWith('Arrow')) keyAim = 0; });
   cv.addEventListener('blur', () => { if (manual) { held = false; keyAim = 0; } });
 
   root.addEventListener('click', (e) => {
@@ -733,6 +794,7 @@
     if (d.chassis) { saved[chassis] = build; chassis = d.chassis; build = saved[chassis] || defaults(chassis); slot = Object.keys(CHASSIS[chassis].slots)[1]; update(true); }
     if (d.slot) { slot = d.slot; renderSlots(); renderParts(); renderStats(); $(`[data-slot="${slot}"]`).focus({ preventScroll: true }); }
     if (d.part) { build = { ...build, [slot]: Number(d.part) }; update(); $(`[data-part="${d.part}"]`).focus({ preventScroll: true }); }
+    if (d.set) { set = d.set; renderSets(); rearm(); $(`[data-set="${set}"]`).focus({ preventScroll: true }); }
     if ('random' in d) { build = Object.fromEntries(Object.entries(CHASSIS[chassis].slots).map(([s, l]) => [s, Math.floor(Math.random() * l.length)])); update(); }
     if ('reset' in d) { build = defaults(chassis); update(); }
     if ('take' in d) control(!manual);
@@ -751,6 +813,6 @@
   check('Rifle', { Stock: 'Skeleton', Barrel: 'Marksman', Trigger: 'Full Auto', Magazine: 'High Capacity', Payload: 'Slug' }, { D: 9.94, R: 219.69, F: 4.55, L: 1.94, A: 84, S: 18, C: 61 });
   check('Beam', { Stock: 'Thermal', Emitter: 'Overcharged', Regulator: 'Heavy-Cycle', Lens: 'Focused', Cooling: 'Rapid Vent', Payload: 'Fire' }, { D: 3.27, R: 126.64, F: 11.38, L: 2.38, A: 94, S: 59 });
 
-  update(true); control(false);
+  renderSets(); update(true); control(false);
   if (reduced) { started = false; $('[data-take]').textContent = 'Start the range'; }
 })();

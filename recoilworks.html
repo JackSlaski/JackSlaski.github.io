@@ -90,7 +90,7 @@
 						<h2 class="title section__title reveal" style="--d:1">Build a weapon</h2>
 					</div>
 				</div>
-				<div class="play"><div class="play__text reveal"><p>This is the crafting system from Recoil Works rebuilt for the web, with all 93 parts and the same stat calculation as the Unreal version. That makes 62,364 possible weapons.</p><p>Pick a chassis, swap its parts, and watch the range react. Hover over a part to see what it changes, or take control and do the shooting yourself.</p></div><div class="arcade reveal" style="--d:1" data-game="weapon-builder"><p>This mini game needs JavaScript turned on.</p></div></div>
+				<div class="play"><div class="play__text reveal"><p>This is the crafting system from Recoil Works rebuilt for the web, with all 93 parts and the same stat calculation as the Unreal version. That makes 62,364 possible weapons.</p><p>Pick a chassis, swap its parts, and see how fast your build clears each set of targets. Hover over a part to see what it changes, or take control and do the shooting yourself.</p><p>Playtesters wanted more from the test range, like headshots, armour, and scenarios that suit different builds. There wasn&#x27;t time for those in the Unreal version, so this one has them.</p></div><div class="arcade reveal" style="--d:1" data-game="weapon-builder"><p>This mini game needs JavaScript turned on.</p></div></div>
 			</div>
 		</section>
 
@@ -118,6 +118,30 @@
 					</div>
 				</div>
 				<div class="systems"><div class="system reveal" style="--d:0"><p class="system__num">01</p><h3>Weapon chassis</h3><p>Rifle, launcher, and beam, each with its own firing model, ammunition rules, and part slots.</p></div><div class="system reveal" style="--d:1"><p class="system__num">02</p><h3>Modular parts</h3><p>93 parts across 12 slot types, from stocks and barrels to payloads, lenses, and detonators. That&#x27;s enough for 62,364 different weapons.</p></div><div class="system reveal" style="--d:2"><p class="system__num">03</p><h3>Projectile behaviours</h3><p>Launcher shells can be lobbed, scuttle, corkscrew, bounce, stick, or wait for a timer, a target, or a manual detonation.</p></div><div class="system reveal" style="--d:0"><p class="system__num">04</p><h3>Stats and balancing</h3><p>Damage, range, fire rate, reload time, accuracy, stability, and clip size run through one calculation pipeline built on data tables, so new parts slot in without new code.</p></div><div class="system reveal" style="--d:1"><p class="system__num">05</p><h3>Builder UI</h3><p>Inspect parts, compare a temporary build against the current one, manage inventory, duplicate builds, and preview every change.</p></div><div class="system reveal" style="--d:2"><p class="system__num">06</p><h3>Testing loop</h3><p>Build a weapon, take it into a test range, judge how it performs, then go back and change parts.</p></div></div>
+			</div>
+		</section>
+
+		<section class="section">
+			<div class="wrap">
+				<div class="section__head">
+					<div>
+						<p class="label reveal">06 // Playtesting</p>
+						<h2 class="title section__title reveal" style="--d:1">What players said</h2>
+					</div>
+				</div>
+				<div class="overview overview--scores"><div class="prose reveal"><p>18 people tested it, from casual players to developers. They played for at least five minutes, then answered 12 questions.</p><p>Building weapons was the strongest part and the test range was the weakest, with 8 of the 18 suggesting changes to it. I used that to plan the last stretch of development: more moving and raised targets, reload and overheat indicators, clearer tooltips, and save slots you can click to start a new weapon.</p></div><dl class="panel scores grade reveal" style="--d:1"><div class="score"><dt>How easy was it to create a weapon?</dt><dd>4.83<span> / 5</span></dd><div class="grade__bar" aria-hidden="true"><span style="--v:97%"></span></div></div><div class="score"><dt>Did you feel encouraged to experiment?</dt><dd>4.33<span> / 5</span></dd><div class="grade__bar" aria-hidden="true"><span style="--v:87%"></span></div></div><div class="score"><dt>Would you keep using this in a full game?</dt><dd>4.28<span> / 5</span></dd><div class="grade__bar" aria-hidden="true"><span style="--v:86%"></span></div></div><div class="score"><dt>How easy is the system to understand?</dt><dd>4.22<span> / 5</span></dd><div class="grade__bar" aria-hidden="true"><span style="--v:84%"></span></div></div><div class="score"><dt>How enjoyable was it overall?</dt><dd>3.83<span> / 5</span></dd><div class="grade__bar" aria-hidden="true"><span style="--v:77%"></span></div></div><div class="score"><dt>How clear were the effects of each part?</dt><dd>3.72<span> / 5</span></dd><div class="grade__bar" aria-hidden="true"><span style="--v:74%"></span></div></div><div class="score"><dt>How satisfying was the shooting range?</dt><dd>3.67<span> / 5</span></dd><div class="grade__bar" aria-hidden="true"><span style="--v:73%"></span></div></div></dl></div>
+			</div>
+		</section>
+
+		<section class="section">
+			<div class="wrap">
+				<div class="section__head">
+					<div>
+						<p class="label reveal">07 // Problems</p>
+						<h2 class="title section__title reveal" style="--d:1">What was hard</h2>
+					</div>
+				</div>
+				<div class="systems"><div class="system reveal" style="--d:0"><p class="system__num">01</p><h3>Adding new behaviours</h3><p>Fire modes and payloads began as logic inside the weapon, so each new one meant rewriting it. I gave every behaviour its own Blueprint, assigned through the data table, so new ones plug straight in.</p></div><div class="system reveal" style="--d:1"><p class="system__num">02</p><h3>Shots that missed the crosshair</h3><p>Bullets leave the muzzle but you aim with the camera, so they landed off target. Now one trace finds what the camera is looking at, and a second fires from the muzzle to that point.</p></div><div class="system reveal" style="--d:2"><p class="system__num">03</p><h3>Shells that change direction</h3><p>Scuttle and Corkscrew shells have their own movement code. Getting them to keep working after a bounce meant recalculating their path each time, and it took several attempts.</p></div><div class="system reveal" style="--d:0"><p class="system__num">04</p><h3>Sessions that got slower</h3><p>Swapping a part spawned its behaviours but never removed the old ones, so the game slowed down the longer you built. I reworked weapon setup to track them and clean them up.</p></div><div class="system reveal" style="--d:1"><p class="system__num">05</p><h3>Tooltips that misled</h3><p>They first showed each part&#x27;s raw modifier, which didn&#x27;t tell you the result. Now the game builds a temporary copy with that part fitted and shows the real difference.</p></div><div class="system reveal" style="--d:2"><p class="system__num">06</p><h3>Proving the system works</h3><p>The rifle and launcher took three to four weeks each. The beam took about one, because most of what it needed already existed.</p></div></div>
 			</div>
 		</section>
 

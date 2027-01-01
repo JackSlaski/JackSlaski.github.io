@@ -56,7 +56,8 @@ PROJECTS = {
     media=[("yt", "i-jRvDOe8k8", "The final build"), ("img", "images/recoilworks/recoilworks-1.jpg", "Saved weapons, with the Fire Beam's stats"), ("img", "images/recoilworks/recoilworks-2.jpg", "Building a launcher"), ("img", "images/recoilworks/recoilworks-3.jpg", "Building a rifle, with the Electric payload"), ("img", "images/recoilworks/recoilworks-4.jpg", "Testing an automatic rifle on the range"), ("img", "images/recoilworks/recoilworks-5.jpg", "A beam weapon in the test corridor"), ("img", "images/recoilworks/recoilworks-6.jpg", "Testing a rifle on the range")],
     play=dict(game="weapon-builder", title="Build a weapon", ps=[
         "This is the crafting system from Recoil Works rebuilt for the web, with all 93 parts and the same stat calculation as the Unreal version. That makes 62,364 possible weapons.",
-        "Pick a chassis, swap its parts, and watch the range react. Hover over a part to see what it changes, or take control and do the shooting yourself."]),
+        "Pick a chassis, swap its parts, and see how fast your build clears each set of targets. Hover over a part to see what it changes, or take control and do the shooting yourself.",
+        "Playtesters wanted more from the test range, like headshots, armour, and scenarios that suit different builds. There wasn't time for those in the Unreal version, so this one has them."]),
     why=['Recoil Works started from Loadout, where you build a gun out of parts instead of bolting attachments onto a fixed one.', 'For my MSc master project I wanted to design that kind of system myself: give players real freedom to build strange weapons, while keeping the numbers readable and balanced so a weird build is fun without automatically beating a sensible one.'],
     how={'tools': ['UE5', 'Blueprints', 'Data tables', 'Structs', 'UMG', 'Playtesting'], 'ps': ['Everything runs on data. Parts live in data tables and structs, so adding a new barrel or payload means adding a row, not writing new code.', "Every part's modifiers go through one stat calculation pipeline. That let me balance combinations rather than individual guns, and made edge cases, like several parts changing the same stat, easy to find.", 'I built a test range into the core loop so I could build, fire, and tweak in seconds, then balanced through playtests, surveys, debugging, and formula changes.']},
     sections=[dict(kind="systems", label="Systems", title="What I built", items=[
@@ -66,6 +67,18 @@ PROJECTS = {
         ("Stats and balancing", "Damage, range, fire rate, reload time, accuracy, stability, and clip size run through one calculation pipeline built on data tables, so new parts slot in without new code."),
         ("Builder UI", "Inspect parts, compare a temporary build against the current one, manage inventory, duplicate builds, and preview every change."),
         ("Testing loop", "Build a weapon, take it into a test range, judge how it performs, then go back and change parts."),
+    ]),
+    dict(kind="scores", label="Playtesting", title="What players said", ps=[
+        "18 people tested it, from casual players to developers. They played for at least five minutes, then answered 12 questions.",
+        "Building weapons was the strongest part and the test range was the weakest, with 8 of the 18 suggesting changes to it. I used that to plan the last stretch of development: more moving and raised targets, reload and overheat indicators, clearer tooltips, and save slots you can click to start a new weapon."],
+        items=[("How easy was it to create a weapon?", 4.83), ("Did you feel encouraged to experiment?", 4.33), ("Would you keep using this in a full game?", 4.28), ("How easy is the system to understand?", 4.22), ("How enjoyable was it overall?", 3.83), ("How clear were the effects of each part?", 3.72), ("How satisfying was the shooting range?", 3.67)]),
+    dict(kind="systems", label="Problems", title="What was hard", items=[
+        ("Adding new behaviours", "Fire modes and payloads began as logic inside the weapon, so each new one meant rewriting it. I gave every behaviour its own Blueprint, assigned through the data table, so new ones plug straight in."),
+        ("Shots that missed the crosshair", "Bullets leave the muzzle but you aim with the camera, so they landed off target. Now one trace finds what the camera is looking at, and a second fires from the muzzle to that point."),
+        ("Shells that change direction", "Scuttle and Corkscrew shells have their own movement code. Getting them to keep working after a bounce meant recalculating their path each time, and it took several attempts."),
+        ("Sessions that got slower", "Swapping a part spawned its behaviours but never removed the old ones, so the game slowed down the longer you built. I reworked weapon setup to track them and clean them up."),
+        ("Tooltips that misled", "They first showed each part's raw modifier, which didn't tell you the result. Now the game builds a temporary copy with that part fitted and shows the real difference."),
+        ("Proving the system works", "The rifle and launcher took three to four weeks each. The beam took about one, because most of what it needed already existed."),
     ])],
 ),
 "armsandassets": dict(

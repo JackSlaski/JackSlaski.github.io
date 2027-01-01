@@ -224,6 +224,9 @@ def render(slug, p, nxt):
         elif kind == "systems":
             items = "".join(f'<div class="system reveal" style="--d:{k % 3}"><p class="system__num">{k + 1:02d}</p><h3>{E(t)}</h3><p>{E(d)}</p></div>' for k, (t, d) in enumerate(s["items"]))
             body = f'				<div class="systems">{items}</div>'
+        elif kind == "scores":
+            rows = "".join(f'<div class="score"><dt>{E(q)}</dt><dd>{v:.2f}<span> / 5</span></dd><div class="grade__bar" aria-hidden="true"><span style="--v:{v * 20:.0f}%"></span></div></div>' for q, v in s["items"])
+            body = f'				<div class="overview overview--scores">{paras(s["ps"])}<dl class="panel scores grade reveal" style="--d:1">{rows}</dl></div>'
         elif kind == "list":
             body = '				<ul class="features__list reveal">' + "".join(f"<li>{E(x)}</li>" for x in s["items"]) + "</ul>"
         elif kind == "details":
