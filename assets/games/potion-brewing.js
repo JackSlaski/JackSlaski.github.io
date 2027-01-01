@@ -42,6 +42,7 @@
         <div class="brew__scene">
           <canvas aria-hidden="true"></canvas>
           <div class="brew__hud"><p><span>Coins</span><b data-coins>0</b></p><p><span>Brews</span><b data-brews>0</b></p></div>
+          <button class="brew__sound" type="button" data-mute aria-pressed="true">Sound on</button>
         </div>
         <div class="brew__bench">
           <div class="brew__rows" data-rows></div>
@@ -57,6 +58,47 @@
   const $ = (s) => root.querySelector(s), $$ = (s) => [...root.querySelectorAll(s)];
   const cv = $('canvas'), cx = cv.getContext('2d'), rows = $('[data-rows]'), tabs = $('[data-tabs]');
   const rand = (a, b) => a + Math.random() * (b - a), nap = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // ---------- sound ----------
+  // made on the spot with Web Audio, so there's nothing to download. Silent until the first click
+  const VOLUME = 0.5, heard = {};
+  let audio = null, out, level, noise, muted = false;
+  function rig(ctx) {
+    audio = ctx; out = ctx.createDynamicsCompressor(); level = ctx.createGain(); level.gain.value = muted ? 0 : VOLUME; out.connect(level).connect(ctx.destination);
+    noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = rand(-1, 1);
+  }
+  function wake() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!audio && Ctx) rig(new Ctx());
+    audio?.resume();
+  }
+  // both slide from one pitch to another while they fade out
+  const play = (node, pitch, from, to, dur, vol, wait) => {
+    const at = audio.currentTime + wait, g = audio.createGain();
+    pitch.setValueAtTime(from, at); pitch.exponentialRampToValueAtTime(to, at + dur);
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, at + dur); node.connect(g).connect(out);
+    return at;
+  };
+  const tone = (type, from, to, dur, vol, wait = 0) => { const o = audio.createOscillator(); o.type = type; const at = play(o, o.frequency, from, to, dur, vol, wait); o.start(at); o.stop(at + dur); };
+  const hiss = (type, from, to, dur, vol, wait = 0) => { const s = audio.createBufferSource(), f = audio.createBiquadFilter(); s.buffer = noise; f.type = type; s.connect(f); const at = play(f, f.frequency, from, to, dur, vol, wait); s.start(at, Math.random(), dur); };
+  const bell = (note, vol, wait = 0, dur = 0.7) => { const f = 523.25 * 2 ** (note / 12); tone('sine', f, f, dur, vol, wait); tone('sine', f * 2.76, f * 2.76, dur * 0.35, vol * 0.25, wait); };   // semitones above C
+  const SOUNDS = {
+    tap() { tone('triangle', 620, 470, 0.045, 0.16); },
+    plop(w) { tone('sine', 210 * w, 560 * w, 0.085, 0.42); hiss('lowpass', 1400, 300, 0.07, 0.22); },
+    boil() { hiss('lowpass', 260, 620, 1.1, 0.5); for (let i = 0; i < 16; i++) { const f = rand(150, 330); tone('sine', f, f * rand(1.7, 2.4), rand(0.05, 0.1), rand(0.14, 0.34), rand(0, 0.95)); } },
+    cork() { tone('sine', 380, 1050, 0.05, 0.6); hiss('bandpass', 1500, 700, 0.06, 0.8); bell(24, 0.06, 0.05, 0.5); },
+    wrong() { tone('triangle', 165, 118, 0.17, 0.6); },
+    off() { tone('triangle', 247, 233, 0.17, 0.5); },
+    close() { bell(-5, 0.32, 0, 0.3); },
+    perfect(w, nth) { bell([0, 2, 4, 7, 9][nth], 0.4); },   // each perfect ingredient in a brew steps up the scale
+    done() { [0, 4, 7, 12].forEach((n, i) => bell(n, 0.34, i * 0.085, 0.9)); hiss('highpass', 5200, 9000, 0.7, 0.05, 0.25); },
+    finale() { [0, 4, 7, 12, 7, 12, 16, 19].forEach((n, i) => bell(n, 0.32, i * 0.11, 1.1)); [0, 7, 12, 16].forEach((n) => bell(n, 0.2, 0.95, 1.8)); hiss('highpass', 5200, 9000, 1.4, 0.05, 0.8); },
+    coin() { tone('triangle', 988, 988, 0.08, 0.3); tone('triangle', 1319, 1319, 0.34, 0.3, 0.07); },
+  };
+  function sound(name, x) {
+    if (!audio || !seen || document.hidden || audio.currentTime - heard[name] < 0.035) return;
+    heard[name] = audio.currentTime; SOUNDS[name](rand(0.85, 1.2), x);
+  }
 
   // ---------- the puzzle ----------
   let all, cur, brews, coins, busy;
@@ -115,8 +157,8 @@
     if (missing) { say(`Pick an amount of ${missing.id} first.`); return; }
     busy = true; rows.inert = tabs.inert = true; brews++; $('[data-brews]').textContent = brews; button();
     say(''); showClarity(0);
-    boil = 1; await nap(reduced ? 200 : 900);
-    vial = { age: 0, p, text: '' }; burst(POT.x, POT.y - 10, 14, p.col); await nap(reduced ? 0 : 350);
+    boil = 1; sound('boil'); await nap(reduced ? 200 : 900);
+    vial = { age: 0, p, text: '' }; sound('cork'); burst(POT.x, POT.y - 10, 14, p.col); await nap(reduced ? 0 : 350);
     // the appraisal: each ingredient in turn, crossing out every amount that grade rules out
     const grades = [];
     for (const [n, r] of p.recipe.entries()) {
@@ -124,11 +166,12 @@
       r.last = { pick: r.pick, grade: g }; r.tried[r.pick] = g;
       r.could = new Set([...r.could].filter((v) => grade(r.pick, v) === g));
       if (g < 3) r.pick = 0;
-      paintRow(n); await nap(reduced ? 0 : 190);
+      paintRow(n); sound(['wrong', 'off', 'close', 'perfect'][g], grades.filter((v) => v === 3).length - 1); await nap(190);
     }
     p.clarity = clarity(grades); p.done = p.clarity === 100;
     const price = (p.price * p.clarity) / 100;
     vial.text = `${p.clarity}%`; showClarity(p.clarity);
+    if (p.done) sound(next() < 0 ? 'finale' : 'done');
     if (p.done && !reduced) { glow = 1; burst(POT.x, VIAL, 46, p.col); }
     if (p.done) say(next() < 0 ? `All five potions perfected in ${brews} brews. The factory runs itself now.` : `${p.name} is perfect, so now it makes and sells itself.`);
     else if (p.recipe.length === 1) { const [word, far] = RATING[grades[0]]; say(`${word} means ${far}. The amounts it can't be are crossed out.`); }
@@ -141,12 +184,15 @@
 
   root.addEventListener('change', (e) => {
     const n = e.target.dataset.row; if (n === undefined) return;
+    wake(); sound('tap');
     const r = potion().recipe[n], was = r.pick; r.pick = Number(e.target.value);
     for (let i = 0; running && i < r.pick - was; i++) drops.push({ id: r.id, x: POT.x + rand(-58, 58), y: -top - 20 - i * 30, vy: 260, rot: rand(0, 6), spin: rand(-5, 5) });
     button(); if (!running) draw();
   });
   root.addEventListener('click', (e) => {
-    const tab = e.target.closest('[data-tab]');
+    const tab = e.target.closest('[data-tab]'), mute = e.target.closest('[data-mute]');
+    wake();
+    if (mute) { muted = !muted; mute.textContent = muted ? 'Sound off' : 'Sound on'; mute.setAttribute('aria-pressed', String(!muted)); if (audio) level.gain.value = muted ? 0 : VOLUME; sound('tap'); }
     if (tab && !busy) { open(Number(tab.dataset.tab)); $(`[data-tab="${cur}"]`).focus({ preventScroll: true }); say(potion().done ? `${potion().name} is solved.` : ''); }
     if (!e.target.closest('[data-go]') || busy) return;
     if (!potion().done) brew();
@@ -165,8 +211,8 @@
   const earn = (n) => { coins += n; $('[data-coins]').textContent = coins; };
   // perfect potions come down the line on their own. The one you just brewed drops on from above
   function ship(p, price, fresh) {
-    if (reduced) { if (fresh) earn(price); draw(); return; }
-    belt.push({ x: fresh ? POT.x + 110 : -16, y: fresh ? VIAL : BELT, vy: -120, col: p.col, price });
+    if (reduced) { if (fresh) { earn(price); sound('coin'); } draw(); return; }
+    belt.push({ x: fresh ? POT.x + 110 : -16, y: fresh ? VIAL : BELT, vy: -120, col: p.col, price, fresh });
   }
 
   // the liquid takes the average colour of what's in it, and turns into the potion's own once it's brewed
@@ -179,7 +225,7 @@
     clock += dt; boil = Math.max(0, boil - dt * 0.7); glow = Math.max(0, glow - dt * 0.8); tint(Math.min(1, dt * 5));
     for (const d of drops) {
       d.vy += 900 * dt; d.y += d.vy * dt; d.rot += d.spin * dt;
-      if (d.y > POT.y) { d.gone = true; burst(d.x, POT.y - 4, 5, ING[d.id][0]); bubbles.push({ x: d.x, y: POT.y + rand(-4, 8), r: 2, max: rand(9, 15), ring: true }); }
+      if (d.y > POT.y) { d.gone = true; sound('plop'); burst(d.x, POT.y - 4, 5, ING[d.id][0]); bubbles.push({ x: d.x, y: POT.y + rand(-4, 8), r: 2, max: rand(9, 15), ring: true }); }
     }
     drops = drops.filter((d) => !d.gone);
     if (Math.random() < dt * (3 + boil * 45)) { const a = rand(0, 7), k = Math.sqrt(Math.random()) * 0.84; bubbles.push({ x: POT.x + Math.cos(a) * POT.rx * k, y: POT.y + 2 + Math.sin(a) * POT.ry * k, r: 1, max: rand(3, 8 + boil * 5) }); }
@@ -194,7 +240,10 @@
     for (const b of belt) {
       if (b.y < BELT || b.vy < 0) { b.vy += 900 * dt; b.y = Math.min(BELT, b.y + b.vy * dt); if (b.y === BELT) b.vy = 0; b.x += 20 * dt; }
       else if (!belt.some((o) => o.y === BELT && o.x > b.x && o.x - b.x < 27)) b.x += 62 * dt;   // wait for a gap
-      if (b.x > SHOP + 34) { b.sold = true; earn(b.price); nums.push({ x: SHOP + 41, y: BELT - 84, v: `+${b.price}`, age: 0 }); }
+      if (b.x > SHOP + 34) {
+        b.sold = true; earn(b.price); nums.push({ x: SHOP + 41, y: BELT - 84, v: `+${b.price}`, age: 0 });
+        if (b.fresh) sound('coin');   // the ones that make themselves sell quietly
+      }
     }
     belt = belt.filter((b) => !b.sold);
     nums = nums.filter((n) => (n.age += dt) < 1);
