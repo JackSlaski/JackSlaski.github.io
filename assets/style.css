@@ -1145,14 +1145,15 @@ i.is-up { color: #8ee6a4; } i.is-down { color: #ff8a8a; }
 .brew { display: grid; gap: 1rem; }
 .brew__tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.5rem; }
 .brew__tabs button { display: flex; align-items: center; gap: 0.6rem; min-height: 3.5rem; padding: 0.5rem 0.8rem; text-align: left; background: var(--panel-2); border: 1px solid var(--line); transition: border-color 200ms, background-color 200ms; }
-.brew__tabs button:not(:disabled):hover { border-color: var(--line-strong); }
+.brew__tabs button:hover { border-color: var(--line-strong); }
 .brew__tabs button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
-.brew__tabs button:disabled { cursor: default; }
+.brew__tabs .is-new svg { opacity: 0.45; }
 .brew__tabs svg { flex: none; width: 1.75rem; height: 1.75rem; }
 .brew__tabs span { display: grid; gap: 0.1rem; }
 .brew__tabs b { font-family: var(--display); font-weight: 700; font-size: 1.15rem; line-height: 1.1; }
 .brew__tabs i { font-style: normal; font-size: 0.85rem; line-height: 1.2; color: var(--muted); }
-.brew__tabs button:disabled b { color: var(--muted); }
+.brew__tabs s { text-decoration: none; }
+.brew__tabs u { display: none; }
 .brew__tabs .is-done i { color: #8ee6a4; }
 .brew__main { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
 .brew__scene { position: relative; min-width: 0; border: 1px solid var(--line); background: #12161f; }
@@ -1165,9 +1166,11 @@ i.is-up { color: #8ee6a4; } i.is-down { color: #ff8a8a; }
 .brew__sound { position: absolute; top: 0.75rem; right: 0.75rem; }
 .brew__bench { min-width: 0; display: flex; flex-direction: column; gap: 1rem; }
 .brew__rows { display: grid; gap: 0.45rem; }
-.brew__row { display: grid; grid-template-columns: 10.5rem minmax(0, 1fr); gap: 0.1rem 0.9rem; align-items: center; min-width: 0; margin: 0; padding: 0.4rem 0.8rem; background: var(--panel-2); border: 1px solid var(--line); }
+.brew__row { display: grid; grid-template-columns: 11.75rem minmax(0, 1fr); gap: 0.1rem 0.9rem; align-items: center; min-width: 0; margin: 0; padding: 0.4rem 0.8rem; background: var(--panel-2); border: 1px solid var(--line); }
 .brew__row legend { float: left; display: flex; align-items: center; gap: 0.5rem; padding: 0; font-weight: 600; line-height: 1.2; align-self: end; }
 .brew__row legend svg { flex: none; width: 1.5rem; height: 1.5rem; }
+.brew__row legend em { display: inline-flex; align-items: center; gap: 0.25rem; font-style: normal; font-weight: 400; font-size: 0.9rem; color: #f0c86a; }
+.brew__row legend em::before { content: ""; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: #f0c02e; box-shadow: inset 0 0 0 2px #b98512; }
 .brew__rate { grid-column: 1; align-self: start; font-size: 0.9rem; line-height: 1.25; color: var(--muted); }
 .brew__row[data-grade="0"] .brew__rate { color: #ff8a8a; }
 .brew__row[data-grade="1"] .brew__rate { color: #ffb057; }
@@ -1205,7 +1208,8 @@ i.is-up { color: #8ee6a4; } i.is-down { color: #ff8a8a; }
 @media (max-width: 1024px) { .brew__row { grid-template-columns: 1fr auto; gap: 0.45rem 0.75rem; } .brew__rate { grid-column: 2; align-self: center; } .brew__pips { grid-column: 1 / -1; grid-row: 2; } .brew__row legend { align-self: center; } .brew__scene { align-self: start; position: sticky; top: 6rem; } }
 @media (max-width: 820px) {
   .brew__tabs button { flex-direction: column; justify-content: center; gap: 0.25rem; text-align: center; }
-  .brew__tabs i { display: none; }
+  .brew__tabs s { display: none; }
+  .brew__tabs u { display: inline; text-decoration: none; }
   .brew__key { grid-template-columns: 1fr 1fr; }
   .brew__foot { grid-template-columns: 1fr; }
 }
@@ -1216,8 +1220,10 @@ i.is-up { color: #8ee6a4; } i.is-down { color: #ff8a8a; }
   .brew__tabs { gap: 0.3rem; }
   .brew__tabs button { min-width: 0; padding: 0.5rem 0.15rem; }
   .brew__tabs b { font-size: 0.95rem; }
-  .brew__row { padding: 0.6rem; }
-  .brew__row legend { font-size: 1rem; }
+  .brew__tabs i { font-size: 0.8rem; }
+  .brew__rate { text-align: right; }
+  .brew__row { grid-template-columns: auto 1fr; padding: 0.6rem; }
+  .brew__row legend { font-size: 1rem; white-space: nowrap; }
   .brew__pips { gap: 0.2rem; }
   .brew__hud { top: 0.4rem; left: 0.4rem; gap: 0.9rem; padding: 0.35rem 0.6rem 0.45rem; }
   .brew__hud b { font-size: 1.25rem; }

@@ -1,6 +1,7 @@
 // Potion brewing: the crafting puzzle from Formula and Flask, rebuilt for the web.
 // The potions, recipes, prices, and scoring are the game's. Every ingredient has a secret ideal amount from 1 to 10.
 // Each brew is graded on how close you got, and the average grade, rounded down, sets the potion's Clarity and price.
+// You get 12 brews. Whatever you've brewed sells again after each one, and your score is what the factory earns per brew.
 (() => {
   const root = document.querySelector('[data-game="potion-brewing"]');
   if (!root) return;
@@ -26,6 +27,8 @@
     ['Low Gravity', '#8fe0e8', 25, ['Ash Dust', 'Ether Crystal', 'Sky Feather', 'Slime Oil']],
     ['Berserk', '#ff4a3a', 30, ['Ash Dust', 'Ether Crystal', 'Beast Blood', 'Drake Scale', 'Void Essence']],
   ];
+  const PRICE = { Bitterroot: 5, Glowleaf: 7, 'Ash Dust': 10, 'Nightcap Fungus': 13, 'Ether Crystal': 15, 'Beast Blood': 17, 'Slime Oil': 20, 'Sky Feather': 23, 'Drake Scale': 25, 'Void Essence': 27 };
+  const BREWS = 12, START = 100;   // simulated: perfecting potions in order scores about 70 out of 100, and playing for value about 92
   const RATING = [['Completely wrong', '5 or more away'], ['Wrong but not far off', '3 or 4 away'], ['Very close', '1 or 2 away'], ['Perfect', 'spot on']];
   const grade = (guess, ideal) => { const d = Math.abs(guess - ideal); return d === 0 ? 3 : d <= 2 ? 2 : d <= 4 ? 1 : 0; };
   const clarity = (grades) => 40 + 20 * Math.floor(grades.reduce((a, b) => a + b, 0) / grades.length);
@@ -41,14 +44,14 @@
       <div class="brew__main">
         <div class="brew__scene">
           <canvas aria-hidden="true"></canvas>
-          <div class="brew__hud"><p><span>Coins</span><b data-coins>0</b></p><p><span>Brews</span><b data-brews>0</b></p></div>
+          <div class="brew__hud"><p><span>Coins</span><b data-coins>0</b></p><p><span>Brews</span><b data-brews></b></p><p><span>Earns</span><b data-earns></b></p></div>
           <button class="brew__sound" type="button" data-mute aria-pressed="true">Sound on</button>
         </div>
         <div class="brew__bench">
           <div class="brew__rows" data-rows></div>
           <ul class="brew__key" aria-label="What each rating means">${RATING.map(([word, far], g) => `<li data-grade="${g}"><b>${word}</b><span>${far}</span></li>`).reverse().join('')}</ul>
           <div class="brew__foot">
-            <div class="brew__clarity"><span>Clarity</span><b data-clarity></b><i aria-hidden="true"><i data-meter></i></i></div>
+            <div class="brew__clarity"><span>Best Clarity</span><b data-clarity></b><i aria-hidden="true"><i data-meter></i></i></div>
             <button class="btn" type="button" data-go></button>
             <p class="brew__msg" data-msg aria-live="polite"></p>
           </div>
@@ -93,7 +96,7 @@
     perfect(w, nth) { bell([0, 2, 4, 7, 9][nth], 0.4); },   // each perfect ingredient in a brew steps up the scale
     done() { [0, 4, 7, 12].forEach((n, i) => bell(n, 0.34, i * 0.085, 0.9)); hiss('highpass', 5200, 9000, 0.7, 0.05, 0.25); },
     finale() { [0, 4, 7, 12, 7, 12, 16, 19].forEach((n, i) => bell(n, 0.32, i * 0.11, 1.1)); [0, 7, 12, 16].forEach((n) => bell(n, 0.2, 0.95, 1.8)); hiss('highpass', 5200, 9000, 1.4, 0.05, 0.8); },
-    coin() { tone('triangle', 988, 988, 0.08, 0.3); tone('triangle', 1319, 1319, 0.34, 0.3, 0.07); },
+    coin(w, nth = 0) { const k = 2 ** ([0, 2, 4, 7, 9][nth] / 12); tone('triangle', 988 * k, 988 * k, 0.08, 0.26); tone('triangle', 1319 * k, 1319 * k, 0.3, 0.26, 0.07); },
   };
   function sound(name, x) {
     if (!audio || !seen || document.hidden || audio.currentTime - heard[name] < 0.035) return;
@@ -101,24 +104,33 @@
   }
 
   // ---------- the puzzle ----------
-  let all, cur, brews, coins, busy;
-  const potion = () => all[cur];
+  let all, cur, used, coins, busy, over, record = 0;
+  try { record = Number(localStorage.getItem('jackslaski-potions')) || 0; } catch { /* private mode */ }
+  const potion = () => all[cur], next = () => all.findIndex((p) => !p.done);
+  const cost = (p) => p.recipe.reduce((sum, r) => sum + PRICE[r.id], 0);
+  const sells = (p) => (p.price * p.best) / 100, earning = () => all.reduce((sum, p) => sum + sells(p), 0);
   function newGame() {
     all = POTIONS.map(([name, col, price, recipe]) => ({
-      name, col, price, done: false, clarity: 0, wait: 0,
+      name, col, price, done: false, best: 0,
       recipe: recipe.map((id) => ({ id, ideal: 1 + Math.floor(Math.random() * 10), could: new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), pick: 0, tried: {} })),
     }));
-    brews = coins = 0; busy = false; belt.length = 0; vial = null;
-    open(0); say('Every ingredient has a secret amount from 1 to 10. Pick a guess, then brew it.');
+    used = 0; coins = START; busy = over = false; belt.length = 0; vial = null;
+    open(0); say(`Build a potion factory in ${BREWS} brews. Every ingredient has a secret amount from 1 to 10, so pick a guess and brew it.`);
   }
   const say = (text) => { $('[data-msg]').textContent = text; };
-  const next = () => all.findIndex((p) => !p.done);
+  const short = (p) => (!over && cost(p) > coins ? ` It costs ${cost(p)} to brew and you have ${coins}, so pick a cheaper potion or use a brew to save up.` : '');
+  const about = (p) => (p.done ? `${p.name} is perfect.` : p.best ? `${p.name} sells for ${sells(p)} of ${p.price}.${short(p)}` : `${p.name} sells for up to ${p.price}.${short(p) || ` It costs ${cost(p)} to brew.`}`);
+  // coins count as soon as they're earned, but only show once the bottle reaches the till
+  const hud = () => {
+    $('[data-coins]').textContent = Math.max(0, coins - belt.reduce((sum, b) => sum + (b.sold ? 0 : b.price), 0) - (vial?.due || 0));
+    $('[data-brews]').textContent = `${used}/${BREWS}`; $('[data-earns]').textContent = `${earning()}/100`;
+  };
 
   function open(i) {
     cur = i; const p = potion();
     rows.innerHTML = p.recipe.map((r, n) => `
       <fieldset class="brew__row">
-        <legend>${icon(r.id)}<span>${r.id}</span></legend>
+        <legend>${icon(r.id)}<span>${r.id}</span><em>${PRICE[r.id]}</em></legend>
         <p class="brew__rate" data-rate></p>
         <div class="brew__pips">${Array.from({ length: 10 }, (_, k) => `<label><input type="radio" name="brew-${n}" value="${k + 1}" data-row="${n}"><span>${k + 1}</span></label>`).join('')}</div>
       </fieldset>`).join('');
@@ -136,26 +148,35 @@
   }
   function paint() {
     const p = potion();
-    tabs.innerHTML = all.map((q, i) => {
-      const locked = !q.done && i !== next();
-      return `<button type="button" data-tab="${i}" aria-pressed="${i === cur}" ${locked ? 'disabled' : ''} class="${q.done ? 'is-done' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${FLASK}" fill="${locked ? '#3a4252' : q.col}"/></svg><span><b>${q.name}</b><i>${q.done ? 'Making itself' : locked ? 'Locked' : `Sells for ${q.price}`}</i></span></button>`;
-    }).join('');
+    tabs.innerHTML = all.map((q, i) => `<button type="button" data-tab="${i}" aria-pressed="${i === cur}" class="${q.done ? 'is-done' : q.best ? '' : 'is-new'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${FLASK}" fill="${q.col}"/></svg><span><b>${q.name}</b><i>${q.best ? `<s>Sells for </s>${sells(q)}<s> of </s><u>/</u>${q.price}` : `Costs ${cost(q)}`}</i></span></button>`).join('');
     p.recipe.forEach((_, n) => paintRow(n));
-    showClarity(p.clarity); $('[data-brews]').textContent = brews; $('[data-coins]').textContent = coins;
-    button();
+    showClarity(p.best); hud(); button();
     if (!running) draw();
   }
   const showClarity = (v) => { $('[data-clarity]').textContent = v ? `${v}%` : '?'; $('[data-meter]').style.width = `${v}%`; };
   function button() {
     const go = $('[data-go]'), p = potion(), n = next();
-    go.textContent = busy ? 'Brewing' : !p.done ? 'Brew' : n < 0 ? 'New recipes' : `Next: ${all[n].name}`;
-    go.setAttribute('aria-disabled', String(busy || (!p.done && p.recipe.some((r) => !r.pick))));
+    go.textContent = busy ? 'Brewing' : over ? 'New recipes' : p.done ? `Next: ${all[n].name}` : cost(p) > coins ? 'Save up' : `Brew for ${cost(p)}`;
+    go.setAttribute('aria-disabled', String(busy || (!over && !p.done && cost(p) <= coins && p.recipe.some((r) => !r.pick))));
+    rows.inert = busy || over; tabs.inert = busy;
+  }
+
+  // everything brewed so far sells again
+  function sellRound(except) {
+    all.filter((p) => p.best && p !== except).forEach((p, i) => { coins += sells(p); if (running) belt.push({ x: -16 - i * 34, y: BELT, vy: 0, col: p.col, price: sells(p) }); });
+    if (!running) sound('coin');
+  }
+  function finish() {
+    over = true; const score = earning(), was = record, spare = BREWS - used;
+    if (score > record) { record = score; try { localStorage.setItem('jackslaski-potions', score); } catch { /* private mode */ } }
+    say(`${score === 100 ? `A perfect factory${spare ? `, with ${spare} ${spare === 1 ? 'brew' : 'brews'} to spare` : ''}. It earns the full 100 coins a brew.` : `Out of brews. Your factory earns ${score} out of 100 coins a brew.`} ${!was ? 'Can you beat it with new recipes?' : score > was ? `That beats your best of ${was}.` : `Your best is ${was}.`}`);
   }
 
   async function brew() {
     const p = potion(), missing = p.recipe.find((r) => !r.pick);
     if (missing) { say(`Pick an amount of ${missing.id} first.`); return; }
-    busy = true; rows.inert = tabs.inert = true; brews++; $('[data-brews]').textContent = brews; button();
+    busy = true; used++; coins -= cost(p); hud(); button();
+    nums.push({ x: 60, y: 128 - top, v: `-${cost(p)}`, col: '#ff9a8a', age: 0 });
     say(''); showClarity(0);
     boil = 1; sound('boil'); await nap(reduced ? 200 : 900);
     vial = { age: 0, p, text: '' }; sound('cork'); burst(POT.x, POT.y - 10, 14, p.col); await nap(reduced ? 0 : 350);
@@ -168,19 +189,28 @@
       if (g < 3) r.pick = 0;
       paintRow(n); sound(['wrong', 'off', 'close', 'perfect'][g], grades.filter((v) => v === 3).length - 1); await nap(190);
     }
-    p.clarity = clarity(grades); p.done = p.clarity === 100;
-    const price = (p.price * p.clarity) / 100;
-    vial.text = `${p.clarity}%`; showClarity(p.clarity);
-    if (p.done) sound(next() < 0 ? 'finale' : 'done');
+    const now = clarity(grades), before = p.best;
+    p.best = Math.max(before, now); p.done = now === 100;   // the factory keeps your best recipe
+    vial.text = `${now}%`; vial.due = sells(p); coins += vial.due; sellRound(p);
     if (p.done && !reduced) { glow = 1; burst(POT.x, VIAL, 46, p.col); }
-    if (p.done) say(next() < 0 ? `All five potions perfected in ${brews} brews. The factory runs itself now.` : `${p.name} is perfect, so now it makes and sells itself.`);
-    else if (p.recipe.length === 1) { const [word, far] = RATING[grades[0]]; say(`${word} means ${far}. The amounts it can't be are crossed out.`); }
-    else say(`It sells for ${price} of ${p.price} coins. Pick new amounts for anything that isn't perfect.`);
-    busy = false; rows.inert = tabs.inert = false;
-    paint();
+    if (used === BREWS || next() < 0) { finish(); sound('finale'); }
+    else {
+      if (p.done) sound('done');
+      const [word, far] = RATING[grades[0]];
+      say((p.done ? `${p.name} is perfect, so it sells for the full ${p.price} after every brew.`
+        : used === 1 && p.recipe.length === 1 ? `${word} means ${far}. ${p.name} now sells for ${sells(p)} after every brew, so improve it or try a bigger potion.`
+        : !before ? `${p.name} now sells for ${sells(p)} after every brew.`
+        : now > before ? `${p.name} is better, and now sells for ${sells(p)}.`
+        : `That's no better, so the factory keeps your best ${p.name}.`) + (p.done ? '' : short(p)));
+    }
+    busy = false; paint();
     const mine = vial; await nap(reduced ? 0 : 900);
-    if (vial === mine) { vial = null; ship(p, price, true); }
+    if (vial !== mine) return;
+    vial = null;
+    if (running) belt.push({ x: POT.x + 110, y: VIAL, vy: -120, col: p.col, price: sells(p) });
+    hud(); if (!running) draw();
   }
+  function saveUp() { used++; sellRound(); if (used === BREWS) { finish(); sound('finale'); } else say(`That round made ${earning()} coins.${short(potion())}`); paint(); }
 
   root.addEventListener('change', (e) => {
     const n = e.target.dataset.row; if (n === undefined) return;
@@ -193,27 +223,23 @@
     const tab = e.target.closest('[data-tab]'), mute = e.target.closest('[data-mute]');
     wake();
     if (mute) { muted = !muted; mute.textContent = muted ? 'Sound off' : 'Sound on'; mute.setAttribute('aria-pressed', String(!muted)); if (audio) level.gain.value = muted ? 0 : VOLUME; sound('tap'); }
-    if (tab && !busy) { open(Number(tab.dataset.tab)); $(`[data-tab="${cur}"]`).focus({ preventScroll: true }); say(potion().done ? `${potion().name} is solved.` : ''); }
+    if (tab && !busy) { open(Number(tab.dataset.tab)); $(`[data-tab="${cur}"]`).focus({ preventScroll: true }); say(about(potion())); }
     if (!e.target.closest('[data-go]') || busy) return;
-    if (!potion().done) brew();
-    else if (next() < 0) newGame();
-    else { const p = all[next()]; open(next()); say(`${p.name} has ${p.recipe.length} ingredients, and each has its own secret amount.`); }
+    const p = potion();
+    if (over) newGame();
+    else if (p.done) { open(next()); say(about(potion())); }
+    else if (cost(p) > coins) saveUp();
+    else brew();
   });
 
   // ---------- the workshop ----------
-  const W = 560, H = 440, POT = { x: 236, y: 196, rx: 96, ry: 23 }, VIAL = 92, BELT = 384, SHOP = 478;
+  const W = 560, H = 440, POT = { x: 236, y: 196, rx: 96, ry: 23 }, VIAL = 106, BELT = 384, SHOP = 478;
   const shapes = Object.fromEntries(Object.entries(ING).map(([id, [col, d, detail]]) => [id, { col, d: new Path2D(d), detail: detail && new Path2D(detail) }])), flask = new Path2D(FLASK);
-  let belt = [], drops = [], bits = [], bubbles = [], nums = [], vial = null, boil = 0, glow = 0, clock = 0, top = 0, mix = [43, 74, 88];
+  let belt = [], drops = [], bits = [], bubbles = [], nums = [], vial = null, boil = 0, glow = 0, clock = 0, top = 0, pace = 45, roll = 0, mix = [43, 74, 88];
   const bg = document.createElement('canvas');
   const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), css = (c, a = 1) => `rgba(${c.map(Math.round).join(',')},${a})`;
   const shade = (c, k) => c.map((v) => (k < 0 ? v * (1 + k) : v + (255 - v) * k));
   const burst = (x, y, n, col) => { for (let i = 0; i < n && !reduced; i++) { const a = rand(0, 7), v = rand(30, 190); bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, g: 260, age: 0, life: rand(0.4, 0.95), size: rand(1.5, 3.5), col }); } };
-  const earn = (n) => { coins += n; $('[data-coins]').textContent = coins; };
-  // perfect potions come down the line on their own. The one you just brewed drops on from above
-  function ship(p, price, fresh) {
-    if (reduced) { if (fresh) { earn(price); sound('coin'); } draw(); return; }
-    belt.push({ x: fresh ? POT.x + 110 : -16, y: fresh ? VIAL : BELT, vy: -120, col: p.col, price, fresh });
-  }
 
   // the liquid takes the average colour of what's in it, and turns into the potion's own once it's brewed
   function tint(by) {
@@ -235,14 +261,16 @@
     for (const b of bits) { b.age += dt; b.vy += b.g * dt; b.x += b.vx * dt; b.y += b.vy * dt; }
     bits = bits.filter((b) => b.age < b.life);
     if (vial) vial.age += dt;
-    // the line: one of each perfect potion every few seconds, keeping a gap between bottles
-    all.forEach((p, i) => { if (p.done && (p.wait += dt) > 2 + i && !belt.some((b) => b.x < 24)) { p.wait = 0; ship(p, p.price); } });
+    // the belt speeds up when there's something to sell
+    pace += ((belt.length ? 300 : 45) - pace) * Math.min(1, dt * 5); roll += pace * dt;
     for (const b of belt) {
       if (b.y < BELT || b.vy < 0) { b.vy += 900 * dt; b.y = Math.min(BELT, b.y + b.vy * dt); if (b.y === BELT) b.vy = 0; b.x += 20 * dt; }
-      else if (!belt.some((o) => o.y === BELT && o.x > b.x && o.x - b.x < 27)) b.x += 62 * dt;   // wait for a gap
+      else if (!belt.some((o) => o.y === BELT && o.x > b.x && o.x - b.x < 27)) b.x += pace * dt;   // wait for a gap
       if (b.x > SHOP + 34) {
-        b.sold = true; earn(b.price); nums.push({ x: SHOP + 41, y: BELT - 84, v: `+${b.price}`, age: 0 });
-        if (b.fresh) sound('coin');   // the ones that make themselves sell quietly
+        b.sold = true; hud();
+        const till = nums.find((n) => n.till && n.age < 0.6);   // bottles close together add up to one number
+        if (till) { till.sum += b.price; till.nth++; till.age = Math.min(till.age, 0.2); } else nums.push({ x: SHOP + 41, y: BELT - 84, till: true, sum: b.price, nth: 0, age: 0 });
+        sound('coin', till ? Math.min(4, till.nth) : 0);
       }
     }
     belt = belt.filter((b) => !b.sold);
@@ -254,11 +282,12 @@
   const oval = (fill, x, y, rx, ry) => { cx.fillStyle = fill; cx.beginPath(); cx.ellipse(x, y, rx, ry, 0, 0, 7); cx.fill(); };
 
   // standing on x, y. An empty one is just an outline on the shelf
-  function bottle(x, y, size, col, empty) {
+  function bottle(x, y, size, col, full = 1) {
+    const empty = !full, liquid = 22.5 - 10 * full;
     cx.save(); cx.translate(x - 12 * size, y - 22 * size); cx.scale(size, size);
     cx.fillStyle = 'rgba(214,232,255,0.16)'; cx.fill(flask); cx.strokeStyle = empty ? 'rgba(200,212,230,0.28)' : 'rgba(226,238,255,0.75)'; cx.lineWidth = 1; cx.stroke(flask);
     if (!empty) {
-      cx.save(); cx.clip(flask); cx.fillStyle = col; cx.fillRect(0, 12.5, 24, 12); cx.fillStyle = 'rgba(255,255,255,0.35)'; cx.fillRect(0, 12.5, 24, 1.2); cx.fillStyle = 'rgba(0,0,0,0.18)'; cx.fillRect(14, 12.5, 10, 12); cx.restore();
+      cx.save(); cx.clip(flask); cx.fillStyle = col; cx.fillRect(0, liquid, 24, 12); cx.fillStyle = 'rgba(255,255,255,0.35)'; cx.fillRect(0, liquid, 24, 1.2); cx.fillStyle = 'rgba(0,0,0,0.18)'; cx.fillRect(14, liquid, 10, 12); cx.restore();
       cx.fillStyle = 'rgba(255,255,255,0.7)'; cx.beginPath(); cx.ellipse(8.2, 17, 0.9, 2.6, 0.5, 0, 7); cx.fill();
       cx.fillStyle = '#b57a3c'; cx.fillRect(9.8, 0, 4.4, 3.4);
     }
@@ -302,22 +331,22 @@
   function drawLine() {
     // the same black and white chevrons as the game's conveyors
     cx.fillStyle = '#0c0f15'; cx.fillRect(0, BELT + 1, W, 24); cx.save(); cx.beginPath(); cx.rect(0, BELT + 3, W, 16); cx.clip(); cx.fillStyle = '#d9dee6';
-    for (let x = -40 + ((reduced ? 0 : clock * 62) % 34); x < W; x += 34) { cx.beginPath(); for (const [dx, dy] of [[0, 3], [13, 3], [21, 11], [13, 19], [0, 19], [8, 11]]) cx.lineTo(x + dx, BELT + dy); cx.fill(); }
+    for (let x = -40 + ((reduced ? 0 : roll) % 34); x < W; x += 34) { cx.beginPath(); for (const [dx, dy] of [[0, 3], [13, 3], [21, 11], [13, 19], [0, 19], [8, 11]]) cx.lineTo(x + dx, BELT + dy); cx.fill(); }
     cx.restore(); cx.fillStyle = ramp(cx, 0, BELT + 1, 0, BELT + 24, 'rgba(0,0,0,0.05)', 'rgba(0,0,0,0.55)'); cx.fillRect(0, BELT + 1, W, 24); cx.fillStyle = '#4b5566'; cx.fillRect(0, BELT + 19, W, 5);
-    if (reduced) all.forEach((p, i) => p.done && bottle(60 + i * 84, BELT + 2, 1.6, p.col));
+    if (reduced) all.forEach((p, i) => p.best && bottle(60 + i * 84, BELT + 2, 1.6, p.col));
     for (const b of belt) bottle(b.x, b.y + 2, 1.6, b.col);
     // the sell point
     cx.fillStyle = ramp(cx, SHOP, 0, W, 0, '#39414f', '#232934'); cx.fillRect(SHOP, BELT - 62, W - SHOP, H - BELT + 62); cx.fillStyle = '#0b0e13'; cx.fillRect(SHOP, BELT - 40, 9, 42);
     cx.fillStyle = '#ff5a36'; cx.fillRect(SHOP, BELT - 62, W - SHOP, 3); cx.font = '700 19px "Barlow Condensed", sans-serif'; cx.textAlign = 'center'; cx.fillStyle = '#eef1f6'; cx.fillText('SELL', SHOP + 44, BELT - 34);
     oval('#8a6410', SHOP + 44, BELT - 6, 13, 13); oval('#f0c02e', SHOP + 44, BELT - 7.5, 12, 12); oval('#c9981c', SHOP + 44, BELT - 7.5, 8, 8);
-    for (const n of nums) { cx.globalAlpha = Math.min(1, 2 - 2 * n.age); cx.font = '800 26px "Barlow Condensed", sans-serif'; cx.lineWidth = 4; cx.strokeStyle = '#0a0c11'; cx.fillStyle = '#ffd34d'; cx.strokeText(n.v, n.x, n.y - n.age * 30); cx.fillText(n.v, n.x, n.y - n.age * 30); cx.globalAlpha = 1; }
+    for (const n of nums) { cx.globalAlpha = Math.min(1, 2 - 2 * n.age); cx.font = '800 26px "Barlow Condensed", sans-serif'; cx.lineWidth = 4; cx.strokeStyle = '#0a0c11'; cx.fillStyle = n.col || '#ffd34d'; const v = n.v || `+${n.sum}`; cx.strokeText(v, n.x, n.y - n.age * 30); cx.fillText(v, n.x, n.y - n.age * 30); cx.globalAlpha = 1; }
   }
 
   function draw() {
     if (!all) return;
     if (reduced) tint(1);
     if (bg.width) cx.drawImage(bg, 0, -top, W, H + top);
-    all.forEach((p, i) => bottle(385 + i * 34, 105, 1.25, p.col, !p.done));
+    all.forEach((p, i) => bottle(385 + i * 34, 105, 1.25, p.col, p.best / 100));
     drawPot();
     for (const b of bits) if (b.steam) { const k = b.age / b.life; cx.globalAlpha = 0.16 * Math.sin(k * Math.PI); oval(css(shade(mix, 0.55)), b.x, b.y, b.size * (0.7 + k), b.size * (0.7 + k)); }
     cx.globalAlpha = 1;
@@ -336,11 +365,11 @@
 
   // ---------- running ----------
   let running = false, last = 0, seen = false;
-  function frame(t) { if (!running) return; step(Math.min(0.05, (t - last) / 1000)); last = t; draw(); requestAnimationFrame(frame); }
+  function frame(t) { if (!running) return; step(Math.max(0, Math.min(0.05, (t - last) / 1000))); last = t; draw(); requestAnimationFrame(frame); }
   function run() {
     const on = seen && !reduced && !document.hidden;
     if (on && !running) { running = true; last = performance.now(); requestAnimationFrame(frame); }
-    if (!on) running = false;
+    if (!on) { running = false; belt.length = 0; hud(); }   // anything still on the belt counts as sold
   }
   new IntersectionObserver(([e]) => { seen = e.isIntersecting; run(); }, { threshold: 0.05 }).observe(cv);
   document.addEventListener('visibilitychange', run);
