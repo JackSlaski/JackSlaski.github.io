@@ -1,6 +1,7 @@
 // Weapon builder: the crafting system from Recoil Works, rebuilt for the web.
 // The chassis, parts, and stat changes come from the game's own data tables, and run through the same
-// calculation (slot by slot, in order, rounding the clip up). The range is a simpler 2D version.
+// calculation (slot by slot, in order, rounding the clip up). The range is a 2D version of the game's, using
+// behaviour values from its Blueprints. Recoil feel, burst gaps, and overheating are approximations.
 // Eight parts are corrected here because their table entry contradicts their own description (e.g. adding 0.96
 // fire rate instead of multiplying by it): Weighted, Precision, Ricochet, Dampening (launcher), Exhaust Port,
 // Full Auto (launcher), Wide, and Siphon.
@@ -197,8 +198,8 @@
         <div class="wb__tools"><button class="cave__chip" type="button" data-random>Random build</button><button class="cave__chip" type="button" data-reset>Reset</button></div>
       </div>
       <div class="wb__range" data-screen>
-        <canvas tabindex="0" aria-label="Test range. Your weapon fires at four target dummies. Take control to aim with the pointer or the up and down arrows, and fire with Space."></canvas>
-        <div class="wb__hud"><p><span data-ammoname>Clip</span><b data-ammo>50</b></p><p><span>DPS</span><b data-dps>0</b></p></div>
+        <canvas tabindex="0" aria-label="Test range. Your weapon fires at a row of yellow target dummies. Take control to aim with the pointer or the up and down arrows, and fire with Space."></canvas>
+        <div class="wb__hud"><p><span data-ammoname>Clip</span><b data-ammo>50</b></p><p><span>Mode</span><b data-mode>Auto</b></p><p><span>DPS</span><b data-dps>0</b></p></div>
         <div class="wb__mode"><button class="wb__boom" type="button" data-boom hidden>Detonate</button><button class="wb__take" type="button" data-take></button></div>
       </div>
       <div class="wb__bench">
@@ -241,283 +242,446 @@
     renderSlots(); renderParts(); renderStats(); rearm();
   }
 
-  // ---------- test range: 200 metres, side on ----------
-  const W = 960, H = 330, FLOOR = H - 26, PX = (W - 110) / 200, GUN = { x: 70, y: FLOOR - 62 };
-  const LEDGE = { x: 400, y: 168, w: 190, h: 12 }, CRATE = { x: 648, y: FLOOR - 54, w: 46, h: 54 };
-  const SOLID = [LEDGE, CRATE, { x: -50, y: FLOOR, w: W + 100, h: 80 }, { x: -50, y: -60, w: W + 100, h: 66 }, { x: W - 8, y: -50, w: 80, h: H + 100 }, { x: -80, y: -50, w: 80, h: H + 100 }];
-  const HP = 120;
-  let view = W, px = 1;   // phones see the first 125 metres, so it stays readable. px is one screen pixel in range units
-  const dummy = (m, floor, sway) => ({ home: GUN.x + m * PX, x: GUN.x + m * PX, y: floor, sway, t: m, hp: HP, down: 0, burn: 0, burnDps: 0, cold: 0, flash: 0 });
-  const targets = [dummy(38, FLOOR, 22), dummy(88, LEDGE.y, 14), dummy(112, LEDGE.y, 10), dummy(168, FLOOR, 26)];
-  let shots = [], fx = [], log = [];
-  let aim = -0.05, kick = 0, ammo = 50, cool = 0, reload = 0, queue = 0, spool = 0, held = false, pressed = false, manual = false, heat = 0, rest = 0, hot = false, beamOn = 0, beams = [], tick = 0, auto = 0;
+  // ---------- test range ----------
+  // Target health, respawn time, blast, chain, burn, freeze, spooling, beam, bounce, and speed values are the game's,
+  // read from its Blueprints. Distances run at PX to the metre and sizes at M to the metre, so targets stay big enough to see.
+  const W = 960, H = 340, FLOOR = H - 44, PX = 9, M = 32, GUN = { x: 56, y: FLOOR - 64 };
+  const at = (m) => GUN.x + m * PX, rand = (a, b) => a + Math.random() * (b - a);
+  const LEDGE = { x: at(42), y: 168, w: 22 * PX, h: 14 }, CRATE = { x: at(71), y: FLOOR - 36, w: 42, h: 36 };
+  const SOLID = [LEDGE, CRATE, { x: -80, y: FLOOR, w: W + 160, h: 90 }, { x: -80, y: -80, w: W + 160, h: 92 }, { x: W - 6, y: -60, w: 90, h: H + 120 }, { x: -80, y: -60, w: 80, h: H + 120 }];
+  const HP = 100, RESPAWN = 10, CONE = Math.PI / 180 * (M / PX);   // CONE: one degree in the game, as it looks at this scale
+  const PELLETS = /Scatter/, SPEED = { 'Turbo Rocket': 1.5, 'Super Slow': 1 / 1.5 };
+  const COOLING = { Standard: 30, 'Expanded Sink': 30, 'Rapid Vent': 40, 'Responsive Sink': 20, 'Phase-Change': 70 };   // heat lost a second
+  const EMIT = { Standard: '#ffcb00', Overcharged: '#ff4519', 'Long Range': '#00c4ff', Stabilised: '#b37cff', Efficient: '#3fff89' };
+  const MODE = { 'Full Auto': 'Auto', 'Semi Auto': 'Semi', '2-Round Burst': '2 burst', '3-Round Burst': '3 burst', Spooling: 'Spool' };
+  let view = W, px = 1;   // phones see the first 60 metres, so it stays readable. px is one screen pixel in range units
+  const dummy = (m, floor, sway = 0) => ({ home: at(m), x: at(m), y: floor, sway: sway * PX, t: m, hp: HP, down: 0, born: 1, burn: 0, burnAt: 0, cold: 0, flash: 0, rot: 0, spin: 0 });
+  const targets = [dummy(13, FLOOR), dummy(21, FLOOR, 1.5), dummy(30, FLOOR), dummy(46, LEDGE.y), dummy(54, LEDGE.y), dummy(62, LEDGE.y), dummy(80, FLOOR), dummy(93, FLOOR, 1.5)];
+  let shots = [], fx = [], bits = [], nums = [], log = [], beams = [];
+  let aim = -0.05, mark = { x: 400, y: 200 }, kick = 0, ammo = 50, cool = 0, reload = 0, queue = 0, spool = 0, held = false, pressed = false, manual = false;
+  let heat = 0, rest = 0, hot = false, beamOn = 0, tick = 0, ticks = 0, gap = 0, auto = 0, lull = 0, shake = 0, turn = 0, clock = 0;
 
-  function rearm() { ammo = now.C; cool = reload = queue = spool = heat = rest = beamOn = tick = 0; hot = false; shots = []; beams = []; log = []; $('[data-boom]').hidden = parts.Detonator !== 'Manual'; if (!running) draw(); }
+  function rearm() {
+    ammo = now.C; cool = reload = queue = spool = heat = rest = beamOn = tick = ticks = gap = 0; hot = false; shots = []; beams = []; log = [];
+    $('[data-boom]').hidden = parts.Detonator !== 'Manual';
+    $('[data-mode]').textContent = chassis === 'Beam' ? (parts.Regulator === 'Burst' ? 'Burst' : 'Beam') : MODE[parts.Trigger];
+    if (!targets.some(canReach)) targets.forEach((t) => t.down && stand(t));   // a new build always has something to shoot
+    if (!running) draw();
+  }
 
   const inBox = (b, x, y, r = 0) => x > b.x - r && x < b.x + b.w + r && y > b.y - r && y < b.y + b.h + r;
   const solidAt = (x, y) => SOLID.find((b) => inBox(b, x, y));
-  const targetAt = (x, y, r = 0, skip) => targets.find((t) => !t.down && t !== skip && !(skip instanceof Set && skip.has(t)) && Math.abs(x - t.x) < 11 + r && y > t.y - 54 - r && y < t.y + r);
-  const muzzle = () => { const l = gunLength(); return { x: GUN.x + Math.cos(aim - kick) * l, y: GUN.y + Math.sin(aim - kick) * l }; };
-  const spread = () => ((100 - Math.max(0, now.A)) / 100) * 0.3 * (Math.random() - 0.5);
+  const targetAt = (x, y, r, skip) => targets.find((t) => !t.down && !skip.has(t) && Math.abs(x - t.x) < 11 + r && y > t.y - 53 - r && y < t.y + r);
+  const reach = (t, x, y) => Math.hypot(Math.max(0, Math.abs(x - t.x) - 9), y - Math.max(t.y - 48, Math.min(t.y - 4, y)));   // how far a point is from a target's body
+  const colour = () => (parts.Emitter && parts.Payload === 'Raw Energy' ? EMIT[parts.Emitter] : PAYLOAD[parts.Payload]);
 
-  function hurt(t, dmg, chained) {
+  // a lobbed rocket arcs onto the spot you're aiming at
+  function lob(from) {
+    const dx = Math.max(30, mark.x - from.x), dy = mark.y - from.y, T = Math.max(0.55, dx / (30 * PX) * 1.1), g = (8 * Math.min(150, Math.max(34, dx * 0.28))) / (T * T);
+    return { vx: dx / T, vy: (dy - 0.5 * g * T * T) / T, g };
+  }
+  const pose = () => { if (parts.Propulsion !== 'Lobbed') return aim - kick; const v = lob(GUN); return Math.atan2(v.vy, v.vx) - kick; };
+  const muzzle = () => { const a = pose(), l = gunLength(); return { a, x: GUN.x + Math.cos(a) * l, y: GUN.y + Math.sin(a) * l }; };
+  const spread = () => (1 - Math.max(0, Math.min(100, now.A)) / 100) * 2 * CONE * rand(-1, 1);   // a cone of up to 2 degrees
+
+  const bit = (o) => { if (bits.length < 260) bits.push({ vx: 0, vy: 0, g: 0, age: 0, life: 0.5, size: 2, col: '#fff', ...o }); };
+  const sparks = (x, y, n, col, v = 140) => { for (let i = 0; i < n; i++) { const a = rand(0, 7), s = rand(0.3, 1) * v; bit({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 30, g: 420, life: rand(0.15, 0.4), size: rand(1, 2.2), col, glow: true }); } };
+
+  // ---------- damage ----------
+  function hurt(t, dmg) {
     if (t.down || dmg <= 0) return;
-    t.hp -= dmg; t.flash = 0.08; log.push([clock, dmg]);
-    const last = fx.find((f) => f.kind === 'num' && f.t === t && f.age < 0.25);
-    if (last) { last.v += dmg; last.age = 0; } else fx.push({ kind: 'num', t, x: t.x, y: t.y - 62, v: dmg, age: 0, life: 0.7 });
-    if (!chained) {
-      const p = parts.Payload;
-      if (p === 'Fire') { t.burn = 2.5; t.burnDps = Math.max(t.burnDps, 6 + dmg * 0.15); }
-      if (p === 'Freeze') t.cold = Math.min(3, t.cold + 0.35 + dmg / 40);
-      if (p === 'Siphon') fx.push({ kind: 'heal', x: GUN.x - 8, y: GUN.y - 40, age: 0, life: 0.5 });
-      if (p === 'Electric') for (const o of targets) if (o !== t && !o.down && Math.hypot(o.x - t.x, o.y - t.y) < 150) { fx.push({ kind: 'arc', a: t, b: o, age: 0, life: 0.14 }); hurt(o, dmg * 0.6, true); }
+    t.hp -= dmg; if (t.flash < -0.16) t.flash = 0.06; t.spin += Math.min(8, 1.2 + dmg * 0.2); log.push([clock, dmg]);
+    const last = nums.find((n) => n.t === t && n.age < (chassis === 'Beam' ? 0.22 : 0.06));
+    if (last) last.v += dmg; else nums.push({ t, x: t.x + rand(-13, 13), y: t.y - 68, v: dmg, age: 0 });
+    if (t.hp > 0) return;
+    t.down = RESPAWN; t.burn = t.cold = 0;
+    for (let i = 0; i < 16; i++) bit({ x: t.x + rand(-9, 9), y: t.y - rand(6, 48), vx: rand(-40, 130), vy: rand(-190, -30), g: 620, life: rand(0.45, 0.85), size: rand(2, 4.5), col: i % 3 ? '#ffc21a' : '#c98200', land: t.y });
+  }
+  function hit(t, dmg) {
+    hurt(t, dmg);
+    const p = parts.Payload;
+    if (p === 'Fire' && !t.down) { t.burn = 12; t.burnAt = t.burnAt > 0 ? t.burnAt : 0.5; }   // 12 ticks, half a second apart
+    if (p === 'Freeze' && !t.down) t.cold = 2.5;
+    if (p === 'Siphon') bit({ x: t.x, y: t.y - 28, home: true, life: 0.45, size: 3, col: PAYLOAD.Siphon, glow: true });
+    if (p === 'Electric') {   // jumps to the 2 closest targets within 4 metres, losing half its damage each time
+      const done = new Set([t]);
+      for (let from = t, d = dmg / 2, n = 0; n < 2; n++, d /= 2) {
+        const next = targets.filter((o) => !o.down && !done.has(o) && Math.hypot(o.x - from.x, o.y - from.y) < 4 * M).sort((a, b) => Math.abs(a.x - from.x) - Math.abs(b.x - from.x))[0];
+        if (!next) break;
+        done.add(next); fx.push({ kind: 'arc', a: from, b: next, age: 0, life: 0.12 }); hurt(next, d); from = next;
+      }
     }
-    if (t.hp <= 0) { t.down = 1.3; t.burn = t.burnDps = t.cold = 0; }
   }
   function explode(s) {
-    fx.push({ kind: 'boom', x: s.x, y: s.y, age: 0, life: 0.35 });
-    for (const t of targets) { const d = Math.hypot(t.x - s.x, t.y - 27 - s.y); if (d < 88) hurt(t, now.D * (1 - 0.6 * (d / 88))); }
-    s.dead = true;
-  }
-
-  function fire() {
-    const m = muzzle(), launcher = chassis === 'Launcher', pellets = /Scatter/.test(parts.Barrel || '') ? 8 : 1;
-    for (let i = 0; i < pellets; i++) {
-      const a = aim - kick + spread(), p = parts.Propulsion;
-      const v = !launcher ? 1500 : { Rocket: 460, Lobbed: 560, 'Super Slow': 170, 'Turbo Rocket': 980, Scuttle: 260, Corkscrew: 400 }[p];
-      const up = p === 'Lobbed' ? 0.42 : 0;
-      shots.push({ x: m.x, y: m.y, px: m.x, py: m.y, vx: Math.cos(a - up) * v, vy: Math.sin(a - up) * v, go: 0, age: 0, dmg: now.D / pellets, rocket: launcher, prop: p, hops: 0, phase: 0, rest: 0 });
+    s.dead = true; shake = Math.max(shake, 5);
+    fx.push({ kind: 'boom', x: s.x, y: s.y, age: 0, life: 0.38 });
+    sparks(s.x, s.y, 14, '#ffd9a0', 260);
+    for (let i = 0; i < 9; i++) bit({ x: s.x + rand(-14, 14), y: s.y + rand(-14, 14), vx: rand(-35, 35), vy: rand(-60, -10), life: rand(0.6, 1.2), size: rand(9, 18), smoke: true });
+    for (const t of targets) {   // full damage inside half a metre, down to 20% at 2 metres
+      const d = reach(t, s.x, s.y) / M;
+      if (d < 2) hit(t, now.D * (1 - 0.8 * Math.max(0, Math.min(1, (d - 0.5) / 1.5))));
     }
-    fx.push({ kind: 'flash', x: m.x, y: m.y, age: 0, life: 0.05 });
-    kick = Math.min(0.5, kick + ((100 - Math.max(0, now.S)) / 100) * (launcher ? 0.16 : now.F > 6 ? 0.028 : 0.09));
-    ammo--;
   }
 
-  function trigger(dt) {
-    cool -= dt;
-    if (reload > 0) {
-      reload -= dt;
-      if (reload <= 0) { if (parts.Magazine === 'Shell Loading' && ammo + 1 < now.C) { ammo++; reload = now.L; } else ammo = now.C; }
-      if (!(parts.Magazine === 'Shell Loading' && pressed && ammo > 0)) return;
-      reload = 0;
-    }
-    if (ammo <= 0) { reload = now.L; queue = 0; return; }
-    const mode = parts.Trigger, n = mode[0] === '2' ? 2 : mode[0] === '3' ? 3 : 0;
-    spool = held ? Math.min(1, spool + dt / 1.4) : Math.max(0, spool - dt * 1.5);
-    if (cool > 0) return;
-    if (queue > 0) { fire(); queue--; cool = queue ? 0.07 : n / now.F; return; }
-    const want = mode === 'Full Auto' || mode === 'Spooling' ? held : pressed;
-    if (!want) return;
-    pressed = false;
-    if (n) { queue = Math.min(n, ammo) - 1; fire(); cool = queue ? 0.07 : 1 / now.F; } else { fire(); cool = 1 / (now.F * (mode === 'Spooling' ? 0.3 + 0.7 * spool : 1)); }
-  }
-
-  function trace(x, y, a, left, hits, bounce) {
-    const pts = [[x, y]], wide = parts.Lens === 'Wide' ? 12 : 1;
-    let dx = Math.cos(a), dy = Math.sin(a);
-    for (; left > 0; left -= 4) {
-      const nx = x + dx * 4, ny = y + dy * 4, t = targetAt(nx, ny, wide, hits), b = solidAt(nx, ny);
-      if (t) { hits.add(t); if (parts.Lens !== 'Piercing') { x = nx; y = ny; break; } }
+  // follow a straight shot: bullets and beams both hit the moment you fire
+  function trace(x, y, a, { bounce = 0, pierce = 1, wide = 0, keep = 1 } = {}) {
+    const pts = [[x, y]], hits = [], seenBy = new Set();
+    let dx = Math.cos(a), dy = Math.sin(a), mult = 1, wall = false;
+    for (let left = now.R * PX; left > 0; left -= 3) {
+      const nx = x + dx * 3, ny = y + dy * 3, t = targetAt(nx, ny, wide, seenBy), b = solidAt(nx, ny);
+      if (t) { seenBy.add(t); hits.push([t, mult]); if (hits.length >= pierce) { x = nx + dx * 6; y = ny + dy * 6; break; } }
       if (b) {
-        if (!bounce--) break;
-        pts.push([x, y]);
+        if (bounce-- <= 0) { wall = true; break; }
+        pts.push([x, y]); mult *= keep;
         if (inBox(b, x, ny)) dy = -dy; else dx = -dx;
         continue;
       }
       x = nx; y = ny;
     }
     pts.push([x, y]);
-    return pts;
+    return { pts, hits, wall, x, y };
   }
+
+  function fire() {
+    const m = muzzle(), launcher = chassis === 'Launcher';
+    if (launcher) {
+      const a = m.a + spread(), p = parts.Propulsion, v = 30 * PX * (SPEED[p] || 1), arc = p === 'Lobbed' ? lob(m) : null;
+      shots.push({ x: m.x, y: m.y, vx: arc ? arc.vx * (1 + spread()) : Math.cos(a) * v, vy: arc ? arc.vy : Math.sin(a) * v, g: arc ? arc.g : 0, prop: p, go: 0, age: 0, hops: 0, phase: 0, rest: 0, puff: 0 });
+      for (let i = 0; i < 7; i++) bit({ x: GUN.x - Math.cos(m.a) * 44, y: GUN.y - Math.sin(m.a) * 44, vx: -Math.cos(m.a) * rand(40, 150), vy: rand(-30, 20), life: rand(0.35, 0.8), size: rand(5, 11), smoke: true });
+    } else {
+      const n = PELLETS.test(parts.Barrel) ? 5 : 1;
+      for (let i = 0; i < n; i++) {
+        const r = trace(m.x, m.y, m.a + spread(), { bounce: parts.Payload === 'Ricochet' ? 1 : 0 });
+        r.hits.forEach(([t]) => hit(t, now.D / n));
+        fx.push({ kind: 'tracer', pts: r.pts, age: 0, life: 0.07 });
+        if (r.wall) { sparks(r.x, r.y, 4, '#ffd9a0', 90); bit({ x: r.x, y: r.y, vy: -14, life: 0.5, size: 6, smoke: true }); } else if (r.hits.length) sparks(r.x - 8, r.y, 2, colour(), 80);
+      }
+      bit({ x: GUN.x + 8, y: GUN.y - 8, vx: rand(-70, -25), vy: rand(-190, -130), g: 620, life: 0.9, size: 2.4, col: '#e0b04a', land: FLOOR, casing: true });
+    }
+    fx.push({ kind: 'flash', x: m.x, y: m.y, a: m.a, age: 0, life: 0.05, big: launcher || PELLETS.test(parts.Barrel) });
+    kick = Math.min(0.32, kick + (1 - Math.max(0, now.S) / 100) * 1.5 * CONE * 0.5);
+    ammo--; spool = Math.min(1, spool + 0.08);
+  }
+
+  function trigger(dt) {
+    cool -= dt;
+    if (!held) spool = 0;
+    if (reload > 0) {
+      const shells = parts.Magazine === 'Shell Loading';
+      reload -= dt;
+      if (reload <= 0) { if (shells && ammo + 1 < now.C) { ammo++; reload = now.L; } else ammo = now.C; }
+      if (!(shells && pressed && ammo > (manual ? 0 : 7))) return;
+      reload = 0;
+    }
+    if (ammo <= 0) { reload = now.L; queue = 0; return; }
+    const mode = parts.Trigger, n = mode[0] === '2' ? 2 : mode[0] === '3' ? 3 : 0;
+    if (cool > 0) return;
+    if (queue > 0) { fire(); queue--; cool = queue ? 0.07 : n / now.F; return; }
+    if (!(mode === 'Full Auto' || mode === 'Spooling' ? held : pressed)) return;
+    pressed = false;
+    if (n) queue = Math.min(n, ammo) - 1;
+    fire();
+    cool = n && queue ? 0.07 : 1 / (now.F * (mode === 'Spooling' ? 0.55 + 0.75 * spool : 1));   // spools from 55% to 130%
+  }
+
   function beam(dt) {
-    const rate = { 'Rapid Vent': 2.2, 'Responsive Sink': 0.55, 'Phase-Change': 3.5 }[parts.Cooling] || 1;
-    beams = [];
-    const pulse = parts.Regulator !== 'Burst' || clock % 0.6 < 0.38;
+    beams = []; gap -= dt;
     if (held && !hot) {
       beamOn += dt; rest = 0;
-      if (pulse) {
-        const m = muzzle(), a = aim - kick + spread() * 0.25, fan = parts.Lens === 'Prism' ? [-0.09, 0, 0.09] : [0];
-        const sets = fan.map((f) => { const hits = new Set(); beams.push(trace(m.x, m.y, a + f, now.R * PX, hits, parts.Lens === 'Reflector' ? 5 : 0)); return hits; });
-        for (tick += dt * now.F; tick >= 1 && heat < now.C; tick--) {
-          const grow = parts.Regulator === 'Escalating' ? 0.5 + Math.min(1.3, beamOn * 0.6) : 1;
-          sets.forEach((hits) => hits.forEach((t) => hurt(t, now.D * grow * (fan.length > 1 ? 0.5 : 1))));
-          heat++; kick = Math.min(0.2, kick + ((100 - Math.max(0, now.S)) / 100) * 0.012);
-        }
-        if (heat >= now.C) { hot = true; rest = 0; }
+      if (gap > 0) return;
+      const lens = parts.Lens, m = muzzle(), fan = lens === 'Prism' ? [-2.5, 0, 2.5] : [0];
+      const rays = fan.map((f) => trace(m.x, m.y, m.a + f * CONE, { bounce: lens === 'Reflector' ? 8 : 0, keep: 0.75, pierce: lens === 'Piercing' ? 3 : 1, wide: lens === 'Wide' ? 0.15 * M : 0 }));
+      beams = rays;
+      const grow = parts.Regulator === 'Escalating' ? 1 + 0.15 * Math.min(3, Math.floor(beamOn)) : 1;   // a step up every second
+      for (tick += dt * now.F; tick >= 1 && heat < now.C; tick--) {
+        for (const r of rays) { r.hits.forEach(([t, k]) => hit(t, now.D * k * grow * (lens === 'Prism' ? 0.33 : 1))); if (Math.random() < 0.5) sparks(r.x, r.y, 1, colour(), 110); }
+        heat++; kick = Math.min(0.05, kick + (1 - Math.max(0, now.S) / 100) * 0.006);
+        if (parts.Regulator === 'Burst' && ++ticks % 10 === 0) { gap = 0.15; break; }
       }
+      if (heat >= now.C) { hot = true; rest = 0; }
     } else {
       beamOn = 0; rest += dt;
-      if (rest > now.L) heat = Math.max(0, heat - now.C * rate * dt);
-      if (hot && heat <= 0) hot = false;
+      if (rest > now.L) heat = Math.max(0, heat - COOLING[parts.Cooling] * dt);
+      if (hot) { if (Math.random() < 0.3) bit({ x: GUN.x + rand(0, 40), y: GUN.y - 10, vy: -40, life: 0.7, size: rand(4, 8), smoke: true }); if (heat <= now.C * 0.5) hot = false; }
     }
   }
 
   function moveShots(dt) {
-    const shell = parts.Shell, det = parts.Detonator, far = now.R * PX;
+    const shell = parts.Shell, det = parts.Detonator, limit = { Bouncing: 1, Rebounding: 4 }[shell] || 0, soft = shell === 'Rebounding' ? [0.9, 0.95] : [0.6, 0.8];   // bounce, grip
     for (const s of shots) {
       s.age += dt;
       const ready = shell !== 'Rebounding' || s.hops >= 4;
-      if (s.rocket && ready && det === 'Proximity' && s.age > 0.12 && targets.some((t) => !t.down && Math.hypot(t.x - s.x, t.y - 27 - s.y) < 52)) { explode(s); continue; }
-      if (s.rocket && ((det === 'Timed' && s.age > 3) || s.age > 9)) { explode(s); continue; }
-      if (s.stuck) { s.rest += dt; if (s.on) { s.x = s.on.x + s.ox; if (s.on.down) s.on = null; } if (det === 'Contact' && s.rest > 0.7) explode(s); continue; }
-      const sp = Math.hypot(s.vx, s.vy), steps = Math.max(1, Math.ceil((sp * dt) / 7)), d = dt / steps;
-      s.px = s.x; s.py = s.y;
+      if (ready && det === 'Proximity' && s.age > 0.1 && targets.some((t) => !t.down && reach(t, s.x, s.y) < 1.5 * M)) { explode(s); continue; }
+      if ((det === 'Timed' && s.age > 3) || s.age > 10) { explode(s); continue; }
+      if (s.stuck) { s.rest += dt; if (s.on) { if (s.on.down) s.on = null; else s.x = s.on.x + s.ox; } if (det === 'Contact' && s.rest > 0.7) explode(s); continue; }
+      if ((s.puff -= dt) < 0) { s.puff = 0.03; bit({ x: s.x, y: s.y, vy: -8, life: rand(0.35, 0.7), size: rand(3, 6), smoke: true }); bit({ x: s.x, y: s.y, life: 0.14, size: 4, col: '#ffb057', glow: true }); }
+      const steps = Math.max(1, Math.ceil((Math.hypot(s.vx, s.vy) * dt) / 6)), d = dt / steps;
       for (let i = 0; i < steps && !s.dead && !s.stuck; i++) {
-        if (s.prop === 'Lobbed' || s.fall) s.vy += 620 * d;
-        if (s.prop === 'Scuttle') {
-          s.vy += 900 * d;
-          if (s.vx > 0 && inBox(CRATE, s.x + 5, s.y) && s.y > CRATE.y) { s.y -= 260 * d; s.vy = 0; continue; }
-        }
+        s.vy += (s.fall ? 500 : s.prop === 'Scuttle' ? 900 : s.g) * d;
+        if (s.prop === 'Scuttle' && !s.fall && s.vx > 0 && inBox(CRATE, s.x + 5, s.y) && s.y > CRATE.y) { s.y -= 260 * d; s.vy = 0; continue; }
         let nx = s.x + s.vx * d, ny = s.y + s.vy * d;
-        if (s.prop === 'Corkscrew') { s.phase += d * 13; const w = Math.cos(s.phase) * 200 * d, a = Math.atan2(s.vy, s.vx); nx -= Math.sin(a) * w; ny += Math.cos(a) * w; }
+        if (s.prop === 'Corkscrew' && !s.fall) { s.phase += d * 12.57; const w = Math.cos(s.phase) * 12.57 * 0.4 * M * d, a = Math.atan2(s.vy, s.vx); nx -= Math.sin(a) * w; ny += Math.cos(a) * w; }
         s.go += Math.hypot(nx - s.x, ny - s.y);
-        const t = targetAt(nx, ny, s.rocket ? 3 : 0), b = solidAt(nx, ny);
-        if (!s.rocket) {
-          if (t) { hurt(t, s.dmg * (s.go > far ? 0.5 : 1)); s.dead = true; } else if (b) {
-            if (parts.Payload === 'Ricochet' && !s.hops++) { if (inBox(b, s.x, ny)) s.vy = -s.vy; else s.vx = -s.vx; } else { s.dead = true; fx.push({ kind: 'spark', x: s.x, y: s.y, age: 0, life: 0.12 }); }
-          } else { s.x = nx; s.y = ny; if (s.go > far * 1.25) s.dead = true; }
-          continue;
-        }
+        const t = targetAt(nx, ny, 0.15 * M, NONE), b = solidAt(nx, ny);
         if (t && ready && shell !== 'Sticky' && det === 'Contact') { s.x = nx; s.y = ny; explode(s); continue; }
         if (t && shell === 'Sticky') { s.stuck = true; s.on = t; s.ox = nx - t.x; continue; }
-        const limit = { Bouncing: 1, Rebounding: 4 }[shell] || 0;
         if (!t) s.last = null;
         else if (t !== s.last) {   // a shell that isn't ready to go off bounces back, or drops at their feet
-          s.last = t;
-          s.fall = true;
+          s.last = t; s.fall = true; t.spin += 3;
           if (s.hops++ < limit) { s.vx = -Math.sign(s.vx) * 14; s.vy = -110; } else s.vx = s.vy = 0;
           continue;
         }
         if (b) {
           const flat = inBox(b, s.x, ny);
           if (s.prop === 'Scuttle' && !s.fall && flat && s.vy > 0) { s.vy = 0; s.x += s.vx * d; if (solidAt(s.x, s.y)) s.x -= s.vx * d; continue; }
-          if (s.hops < limit) { s.hops++; if (flat) s.vy = -s.vy * 0.85; else s.vx = -s.vx * 0.85; continue; }
+          if (s.hops < limit) { s.hops++; if (flat) { s.vy *= -soft[0]; s.vx *= soft[1]; } else { s.vx *= -soft[0]; s.vy *= soft[1]; } continue; }
           if (shell === 'Sticky') { s.stuck = true; continue; }
           if (det === 'Contact') { explode(s); continue; }
-          if (flat && s.vy >= 0) s.stuck = true; else { s.vx = 0; s.vy = 0; s.fall = true; if (flat) s.y += 2; }
+          if (flat && s.vy >= 0) s.stuck = true; else { s.vx = s.vy = 0; s.fall = true; if (flat) s.y += 2; }
           continue;
         }
         s.x = nx; s.y = ny;
-        if (s.go > far * 1.25 && s.prop !== 'Lobbed' && !s.fall) { s.fall = true; }
+        if (s.go > now.R * PX && !s.g) s.fall = true;
       }
     }
     shots = shots.filter((s) => !s.dead);
   }
+  const NONE = new Set();
+  const detonate = () => { shots.forEach(explode); shots = []; };
 
-  // on its own, the range aims at the closest dummy the weapon can reach
+  // on its own, the weapon works its way along the targets it can reach
+  const canReach = (t) => !t.down && t.x < view - 12 && (manual || t.x - GUN.x < now.R * PX);
   function autopilot(dt) {
-    const up = targets.filter((t) => !t.down && t.x < view), t = up.find((o) => o.x - GUN.x < now.R * PX) || up[0];
-    held = !!t;
-    if (!t) return;
-    let a = Math.atan2(t.y - 30 - GUN.y, t.x - GUN.x);
-    if (parts.Propulsion === 'Lobbed') {   // the angle that drops a 560 speed shell on the dummy, less the lob's own 0.42 lift
-      const dx = t.x - GUN.x, up = GUN.y - t.y + 30, v = 560 ** 2, root2 = v * v - 620 * (620 * dx * dx + 2 * up * v);
-      a = 0.42 - (root2 > 0 ? Math.atan((v - Math.sqrt(root2)) / (620 * dx)) : Math.PI / 4);
+    const t = targets.find(canReach);
+    held = false;
+    if (t) {
+      const y = t.y - (parts.Propulsion === 'Lobbed' ? 26 : 38), k = Math.min(1, dt * 8);
+      mark.x += (t.x - mark.x) * k; mark.y += (y - mark.y) * k;
+      const a = Math.atan2(y - GUN.y, t.x - GUN.x) + kick * 0.85;
+      aim += (a - aim) * k;
+      held = Math.abs(a - aim) < 0.07 && Math.abs(mark.x - t.x) < 40;
+      auto -= dt;
+      if (held && auto <= 0) { pressed = true; auto = 0.15; }
     }
-    aim += (a + kick * 0.8 - aim) * Math.min(1, dt * 7);
-    auto -= dt;
-    if (auto <= 0 && chassis !== 'Beam') { pressed = true; auto = 0.12; }
-    if (chassis === 'Beam' && heat > now.C * 0.96) held = true;
-    if (parts.Detonator === 'Manual' && shots.some((s) => s.age > 0.3 && targets.some((o) => !o.down && Math.hypot(o.x - s.x, o.y - 27 - s.y) < 60) || s.age > 2.5)) detonate();
+    if (parts.Detonator === 'Manual' && shots.some((s) => (s.age > 0.3 && targets.some((o) => !o.down && reach(o, s.x, s.y) < M)) || s.age > 3.2)) detonate();
   }
-  const detonate = () => { shots.forEach((s) => s.rocket && explode(s)); shots = []; };
 
-  let clock = 0;
   function step(dt) {
     clock += dt;
     if (!manual) autopilot(dt);
-    if (keyAim) aim = Math.max(-1.1, Math.min(0.5, aim + keyAim * dt * 0.9));
+    if (keyAim) { aim = Math.max(-1.1, Math.min(0.5, aim + keyAim * dt * 0.9)); mark = { x: GUN.x + Math.cos(aim) * 420, y: GUN.y + Math.sin(aim) * 420 }; }
     if (chassis === 'Beam') beam(dt); else trigger(dt);
     if (!held) pressed = false;
-    kick = Math.max(0, kick - dt * (0.25 + kick * 4));
+    if (held) turn += dt * 30;
+    kick *= Math.exp(-dt * 9); shake *= Math.exp(-dt * 12);
     moveShots(dt);
     for (const t of targets) {
       t.flash -= dt;
-      if (t.down) { t.down -= dt; if (t.down <= 0) { t.down = 0; t.hp = HP; } continue; }
-      if (t.burn > 0) { t.burn -= dt; t.hp -= t.burnDps * dt; log.push([clock, t.burnDps * dt]); if (t.hp <= 0) { t.down = 1.3; t.burn = t.burnDps = 0; } }
-      t.cold = Math.max(0, t.cold - dt * 0.5);
-      t.t += dt * (t.cold > 0 ? 0.2 : 1);
-      t.x = t.home + Math.sin(t.t * 0.9) * t.sway;
+      if (t.down) { t.down -= dt; if (t.down <= 0) stand(t); continue; }
+      const slow = t.cold > 0 ? 0.5 : 1;   // frozen targets run at half speed
+      t.born = Math.min(1, t.born + dt * 4); t.cold -= dt;
+      if (t.burn > 0 && (t.burnAt -= dt) <= 0) { t.burnAt = 0.5; t.burn--; hurt(t, now.D * 0.05); if (t.down) continue; }
+      if (t.burn > 0 && Math.random() < 0.5) bit({ x: t.x + rand(-9, 9), y: t.y - rand(4, 46), vy: rand(-70, -35), life: rand(0.25, 0.5), size: rand(2, 4.5), col: Math.random() < 0.5 ? '#ff7a1a' : '#ffc53d', glow: true });
+      t.spin += (-t.rot * 110 - t.spin * 5) * dt * slow; t.rot = Math.max(-0.55, Math.min(0.55, t.rot + t.spin * dt * slow));
+      t.t += dt * slow; t.x = t.home + Math.sin(t.t * 0.9) * t.sway;
     }
+    // once everything you can reach is down, give it a moment and stand them all back up
+    lull = targets.some(canReach) ? 0 : lull + dt;
+    if (lull > 3) { targets.forEach((t) => t.down && stand(t)); lull = 0; }
     fx = fx.filter((f) => (f.age += dt) < f.life);
+    nums = nums.filter((n) => (n.age += dt) < 0.9);
+    for (const b of bits) {
+      b.age += dt; b.vy += b.g * dt;
+      if (b.home) { const k = b.age / b.life; b.x += (GUN.x - b.x) * k * 0.3; b.y += (GUN.y - b.y) * k * 0.3; } else { b.x += b.vx * dt; b.y += b.vy * dt; }
+      if (b.land && b.y > b.land - 2) { b.y = b.land - 2; b.vy *= -0.35; b.vx *= 0.6; }
+    }
+    bits = bits.filter((b) => b.age < b.life);
     log = log.filter((l) => clock - l[0] < 3);
   }
+  const stand = (t) => { t.down = 0; t.hp = HP; t.born = 0; t.rot = t.spin = 0; };
 
   // ---------- drawing ----------
-  const BARREL = { Assault: 44, 'Light Assault': 30, Gatling: 46, LMG: 54, 'Tight Scatter': 40, Scatter: 36, 'Wide Scatter': 30, Marksman: 60, Sniper: 78 };
-  const EMITTER = { Standard: 34, Overcharged: 34, 'Long Range': 52, Stabilised: 38, Efficient: 30 };
-  const gunLength = () => 26 + (chassis === 'Rifle' ? BARREL[parts.Barrel] : chassis === 'Beam' ? EMITTER[parts.Emitter] : 46);
-  function gun() {
-    const box = (c, x, y, w, h) => { cx.fillStyle = c; cx.fillRect(x, y, w, h); };
-    const metal = '#8f99ab', dark = '#4a5468', body = '#d7dde8', glow = PAYLOAD[parts.Payload], l = gunLength();
-    box('#222a38', GUN.x - 3, GUN.y + 4, 6, FLOOR - GUN.y - 4); box('#222a38', GUN.x - 20, FLOOR - 5, 40, 5);
-    cx.save(); cx.translate(GUN.x, GUN.y); cx.rotate(aim - kick); cx.translate(-kick * 30, 0);
-    const heavy = /Weighted|Dampening|Anchor|Exhaust|Thermal/.test(parts.Stock), thin = /Skeleton|Aluminium|Lightweight/.test(parts.Stock);
-    if (thin) { cx.strokeStyle = metal; cx.lineWidth = 3; cx.strokeRect(-38, -5, 24, 12); } else box(dark, -40, -6, 28, heavy ? 18 : 13);
-    if (parts.Stock === 'Precision') box(metal, -32, -11, 16, 4);
-    box(body, -14, -8, 40, 16);
-    box(dark, -4, 8, 7, 13);
-    if (chassis === 'Rifle') {
-      const mag = { 'High Capacity': 26, Lightweight: 12, 'Shell Loading': 0, 'Bolt Action': 0 }[parts.Magazine] ?? 19;
-      if (mag) box(metal, 11, 8, 9, mag); else if (parts.Magazine === 'Shell Loading') for (let i = 0; i < 5; i++) box('#ff5a36', -10 + i * 7, -4, 4, 8); else box(metal, 2, -13, 12, 4);
-      const n = parts.Barrel === 'Gatling' ? 3 : 1, fat = /Scatter/.test(parts.Barrel) ? 9 : parts.Barrel === 'LMG' ? 7 : 5;
-      for (let i = 0; i < n; i++) box(metal, 26, n > 1 ? -8 + i * 6 : -fat / 2 - 1, l - 26, n > 1 ? 4 : fat);
-      if (/Marksman|Sniper/.test(parts.Barrel)) { box(dark, 0, -17, 26, 6); box(metal, 6, -11, 4, 4); }
-    } else if (chassis === 'Launcher') {
-      const n = { 'Double Barrel': 2, 'Triple Barrel': 3, 'Quad Barrel': 4, 'Penta Barrel': 5, 'Hexa Barrel': 6 }[parts.Barrel] || 1, rows = n > 3 ? Math.ceil(n / 2) : n, th = n === 1 ? 16 : 24 / rows;
-      for (let i = 0; i < rows; i++) { box(i % 2 ? dark : metal, 20, -12 + i * th + (n === 1 ? 4 : 0), l - 20, th - 1.5); }
-    } else {
-      box(dark, 26, -7, l - 26, 14);
-      for (let x = 30; x < l - 4; x += 8) box(hot ? '#ff5a36' : metal, x, -10, 3, 20);
-      const k = Math.min(1, heat / now.C); box('#0a0c11', -10, -4, 30, 5); box(k > 0.75 ? '#ff5a36' : '#e4ae39', -10, -4, 30 * k, 5);
+  const bg = document.createElement('canvas');
+  const BARREL = { Assault: 50, 'Light Assault': 36, Gatling: 50, LMG: 60, 'Tight Scatter': 46, Scatter: 42, 'Wide Scatter': 36, Marksman: 64, Sniper: 80 };
+  const EMITTER = { Standard: 38, Overcharged: 40, 'Long Range': 58, Stabilised: 44, Efficient: 34 };
+  const gunLength = () => 24 + (chassis === 'Rifle' ? BARREL[parts.Barrel] : chassis === 'Beam' ? EMITTER[parts.Emitter] : 50);
+  const ramp = (c, x0, y0, x1, y1, ...stops) => { const g = c.createLinearGradient(x0, y0, x1, y1); stops.forEach((s, i) => g.addColorStop(i / (stops.length - 1), s)); return g; };
+  const halo = (c, x, y, r, col, a) => { const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); c.globalAlpha = a; c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2); c.globalAlpha = 1; };
+
+  // the room never changes, so it's painted once: grey grid walls and strip lights, like the game's own test range
+  function paintRoom(k) {
+    bg.width = cv.width; bg.height = cv.height;
+    const c = bg.getContext('2d'), line = (x0, y0, x1, y1) => { c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); };
+    c.setTransform(k, 0, 0, k, 0, 0);
+    const grid = (x, y, w, h, n) => {
+      for (let i = 0; i * 18 <= w; i++) { c.lineWidth = i % n ? 0.6 : 1.5; c.strokeStyle = `rgba(8,10,14,${i % n ? 0.28 : 0.5})`; line(x + i * 18, y, x + i * 18, y + h); }
+      for (let i = 0; i * 18 <= h; i++) { c.lineWidth = i % n ? 0.6 : 1.5; c.strokeStyle = `rgba(8,10,14,${i % n ? 0.28 : 0.5})`; line(x, y + h - i * 18, x + w, y + h - i * 18); }
+    };
+    c.fillStyle = ramp(c, 0, 0, 0, FLOOR, '#1d2128', '#343a44', '#464d59'); c.fillRect(0, 0, W, FLOOR);
+    grid(0, 0, W, FLOOR, 5);
+    // the two-storey block the ledge belongs to
+    c.fillStyle = ramp(c, 0, LEDGE.y, 0, FLOOR, '#0d1015', '#1c2129'); c.fillRect(LEDGE.x, LEDGE.y, LEDGE.w, FLOOR - LEDGE.y);
+    for (const x of [LEDGE.x, LEDGE.x + LEDGE.w / 2 - 8, LEDGE.x + LEDGE.w - 16]) { c.fillStyle = ramp(c, x, 0, x + 16, 0, '#5b6371', '#3b424d'); c.fillRect(x, LEDGE.y, 16, FLOOR - LEDGE.y); }
+    c.globalCompositeOperation = 'lighter';
+    for (const x of [150, 390, 630, 870]) halo(c, x, 14, 250, '#fff1d6', 0.26);
+    halo(c, LEDGE.x + LEDGE.w / 4 + 4, LEDGE.y + 16, 70, '#fff1d6', 0.16); halo(c, LEDGE.x + LEDGE.w * 0.75 - 4, LEDGE.y + 16, 70, '#fff1d6', 0.16);
+    c.globalCompositeOperation = 'source-over';
+    c.fillStyle = '#0f1217'; c.fillRect(0, 0, W, 12);
+    for (const x of [150, 390, 630, 870]) { c.fillStyle = '#2b3039'; c.fillRect(x - 40, 9, 80, 6); c.fillStyle = '#fff6e2'; c.fillRect(x - 36, 13, 72, 3); }
+    // floor, with lines running towards you
+    c.fillStyle = ramp(c, 0, FLOOR, 0, H, '#666e7b', '#3a404a', '#20242b'); c.fillRect(0, FLOOR, W, H - FLOOR);
+    c.strokeStyle = 'rgba(210,218,230,0.16)'; c.lineWidth = 0.8;
+    for (const y of [4, 11, 22, 36]) line(0, FLOOR + y, W, FLOOR + y);
+    for (let i = -24; i <= 24; i++) line(W / 2 + i * 30, FLOOR, W / 2 + i * 56, H);
+    c.fillStyle = 'rgba(8,10,14,0.5)'; c.fillRect(0, FLOOR, W, 1.5);
+    c.font = `600 ${Math.max(12, 10 * px)}px "Barlow Condensed", sans-serif`; c.textAlign = 'center'; c.fillStyle = '#e8ecf3';
+    for (let m = 20; m <= 80; m += 20) { c.fillRect(at(m) - 0.75, FLOOR + 3, 1.5, 7); c.fillText(`${m}m`, at(m), FLOOR + 12 + Math.max(12, 10 * px)); }
+    for (const b of [LEDGE, CRATE]) {
+      c.fillStyle = ramp(c, 0, b.y, 0, b.y + b.h, '#7c8593', '#4a515d'); c.fillRect(b.x, b.y, b.w, b.h);
+      c.fillStyle = '#a9b1bf'; c.fillRect(b.x, b.y, b.w, 2.5); c.fillStyle = 'rgba(8,10,14,0.35)'; c.fillRect(b.x, b.y + b.h - 2, b.w, 2);
     }
-    box(glow, 18, 2, 6, 3); box(glow, l - 3, -3, 3, 5);
+    c.strokeStyle = 'rgba(8,10,14,0.4)'; c.lineWidth = 1; c.strokeRect(CRATE.x + 5, CRATE.y + 7, CRATE.w - 10, CRATE.h - 13); line(CRATE.x + 5, CRATE.y + 7, CRATE.x + CRATE.w - 5, CRATE.y + CRATE.h - 6);
+  }
+
+  const shape = (fill, ...p) => { cx.fillStyle = fill; cx.beginPath(); for (let i = 0; i < p.length; i += 2) cx.lineTo(p[i], p[i + 1]); cx.closePath(); cx.fill(); cx.stroke(); };
+  const slab = (fill, x, y, w, h, r = 1.5) => { cx.fillStyle = fill; cx.beginPath(); cx.roundRect(x, y, w, h, r); cx.fill(); cx.stroke(); };
+  const oval = (fill, x, y, rx, ry, stroke) => { cx.fillStyle = fill; cx.beginPath(); cx.ellipse(x, y, rx, ry, 0, 0, 7); cx.fill(); if (stroke) cx.stroke(); };
+
+  function drawTarget(t) {
+    oval('rgba(6,8,11,0.45)', t.x + 5, t.y + 0.5, 19, 3.5);
+    oval(ramp(cx, t.x - 15, 0, t.x + 15, 0, '#ffd34d', '#f0a400', '#8f5d00'), t.x, t.y - 2, 15, 3.6);
+    const gone = t.down ? (RESPAWN - t.down) / 0.3 : 0;
+    if (gone >= 1) return;
+    cx.save(); cx.translate(t.x, t.y - 4); cx.rotate(t.rot + gone * 1.1); cx.scale(1, t.down ? 1 : 0.2 + 0.8 * t.born); cx.globalAlpha = 1 - gone;
+    const skin = ramp(cx, -11, 0, 11, 0, '#ffe68a', '#ffc524', '#f0a300', '#9c6400');
+    cx.fillStyle = skin; cx.beginPath(); cx.roundRect(-11, -34, 22, 34, 11); cx.fill(); oval(skin, 0, -42, 8.5, 6.8);
+    cx.fillStyle = ramp(cx, 0, -34, 0, 0, 'rgba(255,255,255,0.12)', 'rgba(60,30,0,0.35)'); cx.beginPath(); cx.roundRect(-11, -34, 22, 34, 11); cx.fill();
+    oval('rgba(255,255,255,0.5)', -5, -22, 1.7, 7); oval('rgba(255,255,255,0.55)', -3, -44, 2.6, 1.6);
+    const tint = t.flash > 0 ? 'rgba(255,255,255,0.75)' : t.cold > 0 ? 'rgba(120,196,255,0.62)' : '';
+    if (tint) { cx.fillStyle = tint; cx.beginPath(); cx.roundRect(-11, -34, 22, 34, 11); cx.fill(); oval(tint, 0, -42, 8.5, 6.8); }
+    cx.restore();
+    if (t.down || t.hp >= HP) return;
+    cx.fillStyle = 'rgba(8,10,14,0.85)'; cx.fillRect(t.x - 18, t.y - 64, 36, 6); cx.fillStyle = '#5d636d'; cx.fillRect(t.x - 17, t.y - 63, 34, 4); cx.fillStyle = '#1c9be8'; cx.fillRect(t.x - 17, t.y - 63, 34 * Math.max(0, t.hp / HP), 4);
+  }
+
+  function drawGun() {
+    const steel = ramp(cx, 0, -12, 0, 10, '#d3dae6', '#8b95a6', '#4b5463'), dark = ramp(cx, 0, -10, 0, 22, '#4a5363', '#252b35', '#161a21'), glow = colour(), l = gunLength(), a = pose();
+    // tripod
+    cx.lineCap = 'round';
+    for (const [x, c] of [[-20, '#1b2028'], [22, '#2b323d'], [3, '#3a424f']]) { cx.strokeStyle = c; cx.lineWidth = 4.5; cx.beginPath(); cx.moveTo(GUN.x, GUN.y + 14); cx.lineTo(GUN.x + x, FLOOR + 3); cx.stroke(); }
+    cx.lineCap = 'butt'; cx.strokeStyle = '#0c0f14'; cx.lineWidth = 1;
+    slab('#3a424f', GUN.x - 5, GUN.y + 4, 10, 14, 3);
+    cx.save(); cx.translate(GUN.x, GUN.y); cx.rotate(a); cx.translate(-Math.min(7, kick * 45), 0);
+
+    const s = parts.Stock;
+    if (/Skeleton|Aluminium|Lightweight/.test(s)) { cx.save(); cx.strokeStyle = s === 'Skeleton' ? '#39414e' : '#9aa4b5'; cx.lineWidth = 3.2; cx.lineJoin = 'round'; cx.beginPath(); cx.moveTo(-20, -5); cx.lineTo(-44, -4); cx.lineTo(-44, 12); cx.lineTo(-20, 3); cx.stroke(); cx.restore(); } else if (s === 'Exhaust Port') { shape(steel, -18, -8, -40, -8, -50, -13, -50, 13, -40, 8, -18, 8); for (let i = 0; i < 3; i++) slab('#11151b', -36 + i * 6, -4, 3, 8, 1); } else {
+      const big = /Weighted|Dampening|Anchor|Thermal/.test(s) ? 4 : 0;
+      shape(dark, -18, -7, -42, -6 - big / 2, -46, -6 - big, -46, 13 + big, -40, 13 + big, -18, 6);
+      slab(big ? '#ff5a36' : '#5b6575', -49, -6 - big, 4, 19 + big * 2, 1.5);
+      if (s === 'Precision') { slab(steel, -40, -12, 20, 5, 2); slab('#5b6575', -33, -8, 3, 3, 0); }
+    }
+
+    if (chassis === 'Rifle') {
+      const b = parts.Barrel, mag = parts.Magazine, fat = PELLETS.test(b), scope = /Marksman|Sniper/.test(b), guard = Math.min(30, l - 44);
+      if (b === 'Gatling') for (let i = 0; i < 3; i++) { const y = Math.sin(turn + i * 2.1) * 5; slab(Math.cos(turn + i * 2.1) > 0 ? steel : '#4b5463', 26, y - 2.2, l - 26, 4, 1); } else slab(steel, 26, fat ? -5 : b === 'LMG' ? -4.5 : -3.2, l - 26, fat ? 9 : b === 'LMG' ? 8 : 5.5, 1.5);
+      if (b === 'Gatling') { slab(dark, 24, -9, 9, 18, 2); slab('#5b6575', l - 9, -8, 5, 16, 2); } else if (fat) { slab(dark, 32, 1, guard, 9, 3); if (b === 'Wide Scatter') shape(steel, l - 8, -5, l, -9, l, 8, l - 8, 4); } else {
+        slab(dark, 24, -7, guard, 13, 2.5); for (let i = 0; i < 3; i++) slab('#0f1319', 29 + i * 7, -3, 4, 3, 1.5);
+        slab('#39414e', l - 9, -4.6, 9, 8, 1.5); slab('#0f1319', l - 6.5, -3, 1.6, 5, 0);
+        if (b === 'LMG') { cx.save(); cx.strokeStyle = '#39414e'; cx.lineWidth = 2.6; cx.beginPath(); cx.moveTo(52, 5); cx.lineTo(46, 20); cx.moveTo(54, 5); cx.lineTo(60, 20); cx.stroke(); cx.restore(); }
+      }
+      if (mag === 'High Capacity') { oval(dark, 16, 18, 12, 12, true); oval('#39414e', 16, 18, 5, 5, true); } else if (mag === 'Shell Loading') for (let i = 0; i < 5; i++) slab('#e2452a', -12 + i * 6, -5, 4, 8, 1); else if (mag !== 'Bolt Action') { const h = mag === 'Lightweight' ? 15 : 25; shape(dark, 10, 6, 21, 6, 24, 6 + h * 0.6, 27, 6 + h, 16, 8 + h, 12, 6 + h * 0.6); }
+      shape(dark, -12, 5, -3, 5, -7, 23, -17, 23);
+      cx.save(); cx.strokeStyle = '#39414e'; cx.lineWidth = 2; cx.beginPath(); cx.arc(2, 8, 5.5, 0, 3.2); cx.stroke(); cx.restore();
+      shape(steel, -20, -9, 28, -9, 30, -2, 30, 7, -20, 7); slab(dark, -18, 0, 46, 7, 1.5);
+      for (let i = 0; i < 9; i++) slab('#39414e', -16 + i * 5, -11.5, 3, 3, 0);
+      if (mag === 'Shell Loading') for (let i = 0; i < 5; i++) slab('#e2452a', -12 + i * 6, -6, 4, 8, 1);
+      if (mag === 'Bolt Action') { slab(steel, -2, -7, 14, 3, 1); oval('#d3dae6', -3, -1, 2.6, 2.6, true); }
+      if (scope) { slab('#39414e', -2, -14, 4, 4, 0); slab('#39414e', 16, -14, 4, 4, 0); slab(dark, -10, -21, 38, 8, 3); slab(dark, 24, -23, 9, 12, 2); oval('#7fd0ff', 32, -17, 1.5, 4.5); } else { slab('#39414e', 20, -15, 2.5, 5, 0); slab(dark, -8, -17, 14, 7, 2); oval('#ff5a36', 5, -13.5, 1.2, 2); }
+      slab(glow, 22, 2, 5, 2.5, 1);
+    } else if (chassis === 'Launcher') {
+      const n = { 'Double Barrel': 2, 'Triple Barrel': 3, 'Quad Barrel': 4, 'Penta Barrel': 5, 'Hexa Barrel': 6 }[parts.Barrel] || 1, rows = n > 3 ? Math.ceil(n / 2) : n, th = n === 1 ? 20 : 30 / rows;
+      for (let i = 0; i < rows; i++) {
+        const y = -th * rows / 2 + i * th;
+        slab(ramp(cx, 0, y, 0, y + th, '#c9d1de', '#7b8596', '#3e4653'), -4, y, l + 1, th - 1, Math.min(4, th / 3));
+        if (ammo > i * (n > 3 ? 2 : 1)) shape(glow, l - 4, y + 2, l + 5, y + th / 2 - 0.5, l - 4, y + th - 3);
+      }
+      slab('#39414e', 14, -th * rows / 2 - 1, 6, th * rows + 1, 2); slab('#39414e', l - 14, -th * rows / 2 - 1, 5, th * rows + 1, 2);
+      slab(dark, -18, -10, 30, 20, 3); shape(dark, -10, 9, 0, 9, -4, 27, -14, 27); shape(dark, 26, th * rows / 2 - 2, 34, th * rows / 2 - 2, 32, th * rows / 2 + 13, 25, th * rows / 2 + 13);
+      slab(dark, 2, -th * rows / 2 - 10, 16, 9, 2); oval('#7fd0ff', 17, -th * rows / 2 - 5.5, 1.3, 3);
+    } else {
+      const k = Math.min(1, heat / now.C), warm = hot ? '#ff5a36' : glow, lens = parts.Lens, cooler = parts.Cooling;
+      slab(dark, 20, -8, l - 30, 16, 3);
+      const coils = parts.Emitter === 'Overcharged' ? 6 : 4, room = l - 36;
+      for (let i = 0; i < coils; i++) { const x = 24 + (i * room) / coils; slab(steel, x, -11, 4, 22, 2); }
+      cx.save(); cx.globalCompositeOperation = 'lighter'; cx.globalAlpha = 0.25 + 0.75 * k; cx.fillStyle = warm; for (let i = 0; i < coils; i++) cx.fillRect(29 + (i * room) / coils, -6, Math.max(2, room / coils - 6), 12); cx.restore();
+      const w = lens === 'Wide' ? 15 : lens === 'Focused' ? 6 : 10; shape(steel, l - 12, -8, l - 1, -w, l - 1, w, l - 12, 8);
+      if (lens === 'Prism') shape('#dff4ff', l - 2, -8, l + 7, 0, l - 2, 8); else oval(glow, l - 1, 0, 2.2, w - 2);
+      shape(dark, -10, 7, 0, 7, -4, 25, -14, 25);
+      shape(steel, -20, -11, 20, -11, 24, -6, 24, 9, -20, 9); slab('#0c0f14', -12, -6, 30, 8, 2); cx.fillStyle = k > 0.8 || hot ? '#ff5a36' : k > 0.5 ? '#ffb020' : '#1c9be8'; cx.fillRect(-10.5, -4.5, 27 * k, 5);
+      if (cooler === 'Expanded Sink') for (let i = 0; i < 6; i++) slab('#5b6575', -17 + i * 6, -19, 3.5, 9, 1); else if (cooler === 'Phase-Change') { slab('#8fd3ff', -16, -21, 28, 9, 4.5); } else for (let i = 0; i < (cooler === 'Rapid Vent' ? 5 : 3); i++) slab('#39414e', -14 + i * 7, -14, 4.5, 4, 1);
+    }
     cx.restore();
   }
+
   function draw() {
-    cx.fillStyle = '#070a10'; cx.fillRect(0, 0, W, H);
-    cx.font = `${Math.max(10, 9 * px)}px "JetBrains Mono", monospace`; cx.textAlign = 'center';
-    for (let m = 25; m <= 175; m += 25) { const x = GUN.x + m * PX; cx.fillStyle = 'rgba(255,255,255,0.05)'; cx.fillRect(x, 6, 1, FLOOR - 6); cx.fillStyle = '#8f99ab'; cx.fillText(`${m}m`, x, H - 9); }
-    cx.fillStyle = '#171d29'; cx.fillRect(0, FLOOR, W, 2); cx.fillRect(0, 0, W, 6); cx.fillRect(W - 8, 0, 8, FLOOR);
-    for (const b of [LEDGE, CRATE]) { cx.fillStyle = '#222a38'; cx.fillRect(b.x, b.y, b.w, b.h); cx.fillStyle = '#3d4a63'; cx.fillRect(b.x, b.y, b.w, 2); }
-    const rx = GUN.x + now.R * PX;
-    if (rx < W - 20) { cx.strokeStyle = 'rgba(255,90,54,0.55)'; cx.lineWidth = 1; cx.setLineDash([5, 6]); cx.beginPath(); cx.moveTo(rx, 30); cx.lineTo(rx, FLOOR); cx.stroke(); cx.setLineDash([]); cx.fillStyle = '#ff8a6e'; cx.fillText('Range', rx, 22); }
-
-    for (const t of targets) {
-      if (t.down) { cx.fillStyle = '#222a38'; cx.fillRect(t.home - 20, t.y - 5, 40, 5); continue; }
-      cx.fillStyle = t.flash > 0 ? '#ffffff' : t.cold > 0.6 ? '#9fd0ff' : t.burn > 0 ? '#ff9c52' : '#8f99ab';
-      cx.beginPath(); cx.arc(t.x, t.y - 46, 8, 0, 7); cx.fill();
-      cx.fillRect(t.x - 10, t.y - 36, 20, 22); cx.fillRect(t.x - 2, t.y - 14, 4, 14); cx.fillRect(t.x - 9, t.y - 3, 18, 3);
-      cx.fillStyle = '#222a38'; cx.fillRect(t.x - 16, t.y - 62, 32, 3); cx.fillStyle = '#ff5a36'; cx.fillRect(t.x - 16, t.y - 62, 32 * Math.max(0, t.hp / HP), 3);
-      if (t.burn > 0) for (let i = 0; i < 3; i++) { cx.fillStyle = i % 2 ? '#ffd166' : '#ff5a36'; cx.fillRect(t.x - 8 + i * 6, t.y - 40 - ((clock * 50 + i * 9) % 22), 3, 5); }
+    cx.save();
+    if (shake > 0.2 && !reduced) cx.translate(rand(-shake, shake) * 0.5, rand(-shake, shake) * 0.5);
+    if (bg.width) cx.drawImage(bg, 0, 0, view, H);
+    const rx = GUN.x + now.R * PX, col = colour();
+    if (rx < view - 24) {
+      cx.strokeStyle = 'rgba(255,90,54,0.8)'; cx.lineWidth = 1.5; cx.setLineDash([6, 6]); cx.beginPath(); cx.moveTo(rx, 18); cx.lineTo(rx, FLOOR); cx.stroke(); cx.setLineDash([]);
+      const size = Math.max(13, 11 * px); cx.font = `600 ${size}px "Barlow Condensed", sans-serif`; const left = rx > view - 70; cx.textAlign = left ? 'right' : 'left'; cx.fillStyle = '#ffb8a6'; cx.fillText('Range', rx + (left ? -6 : 6), 94);
     }
+    for (const b of bits) if (b.smoke) { const k = b.age / b.life; cx.globalAlpha = 0.3 * (1 - k); oval('#c5ccd8', b.x, b.y, b.size * (0.6 + k), b.size * (0.6 + k)); }
+    cx.globalAlpha = 1;
+    targets.forEach(drawTarget);
 
-    const col = PAYLOAD[parts.Payload];
     for (const s of shots) {
-      if (s.rocket) {
-        if (!s.stuck) { cx.strokeStyle = 'rgba(255,255,255,0.22)'; cx.lineWidth = 4; cx.beginPath(); cx.moveTo(s.x, s.y); cx.lineTo(s.x - s.vx * 0.06, s.y - s.vy * 0.06); cx.stroke(); }
-        cx.fillStyle = s.stuck && Math.floor(s.age * 8) % 2 ? '#ffffff' : col; cx.beginPath(); cx.arc(s.x, s.y, 5, 0, 7); cx.fill();
-      } else { cx.strokeStyle = col; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(s.px, s.py); cx.lineTo(s.x, s.y); cx.stroke(); }
+      cx.save(); cx.translate(s.x, s.y); cx.rotate(s.stuck ? 0.5 : Math.atan2(s.vy, s.vx)); cx.strokeStyle = '#0c0f14'; cx.lineWidth = 1;
+      shape('#4b5463', -9, -2, -13, -6, -8, -6, -5, -3); shape('#4b5463', -9, 2, -13, 6, -8, 6, -5, 3);
+      slab(ramp(cx, 0, -4, 0, 4, '#e8ecf3', '#8b95a6'), -9, -3.6, 14, 7.2, 2); shape(s.stuck && Math.floor(s.age * 8) % 2 ? '#ffffff' : col, 4, -3.6, 11, 0, 4, 3.6);
+      cx.restore();
     }
-    for (const pts of beams) {
-      const thick = parts.Lens === 'Wide' ? 16 : parts.Lens === 'Focused' ? 3 : 6;
-      for (const [w, c, a] of [[thick * 2.4, col, 0.2], [thick, col, 0.9], [Math.max(1, thick / 3), '#ffffff', 0.9]]) { cx.globalAlpha = a; cx.strokeStyle = c; cx.lineWidth = w; cx.beginPath(); pts.forEach(([x, y], i) => (i ? cx.lineTo(x, y) : cx.moveTo(x, y))); cx.stroke(); }
-      cx.globalAlpha = 1;
+    drawGun();
+
+    cx.globalCompositeOperation = 'lighter'; cx.lineJoin = 'round';
+    const path = (pts) => { cx.beginPath(); pts.forEach(([x, y]) => cx.lineTo(x, y)); cx.stroke(); };
+    for (const r of beams) {
+      const thick = ({ Wide: 15, Focused: 4, Prism: 3.4 }[parts.Lens] || 6) * rand(0.88, 1.12);
+      for (const [w, c, a] of [[3.6, col, 0.13], [1.9, col, 0.35], [1, col, 1], [0.4, '#ffffff', 0.9]]) { cx.globalAlpha = a; cx.strokeStyle = c; cx.lineWidth = thick * w; path(r.pts); }
+      halo(cx, r.x, r.y, thick * 4 + 14, col, 0.8); halo(cx, r.pts[0][0], r.pts[0][1], 26, col, 0.6);
     }
     for (const f of fx) {
       const k = 1 - f.age / f.life;
-      cx.globalAlpha = Math.max(0, k);
-      if (f.kind === 'boom') { cx.fillStyle = col; cx.beginPath(); cx.arc(f.x, f.y, 88 * (1 - k * k * 0.7), 0, 7); cx.globalAlpha = k * 0.35; cx.fill(); cx.globalAlpha = k; cx.strokeStyle = '#ffffff'; cx.lineWidth = 2; cx.stroke(); }
-      if (f.kind === 'flash') { cx.fillStyle = '#ffffff'; cx.beginPath(); cx.arc(f.x, f.y, 6, 0, 7); cx.fill(); }
-      if (f.kind === 'spark') { cx.fillStyle = col; cx.fillRect(f.x - 2, f.y - 2, 4, 4); }
-      if (f.kind === 'heal') { cx.fillStyle = '#7be495'; cx.font = '600 14px Barlow, sans-serif'; cx.fillText('+', f.x, f.y - (1 - k) * 18); }
-      if (f.kind === 'arc') { cx.strokeStyle = '#9ff4fb'; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(f.a.x, f.a.y - 27); for (let i = 1; i < 5; i++) cx.lineTo(f.a.x + ((f.b.x - f.a.x) * i) / 5, f.a.y - 27 + ((f.b.y - f.a.y) * i) / 5 + (Math.random() - 0.5) * 22); cx.lineTo(f.b.x, f.b.y - 27); cx.stroke(); }
-      if (f.kind === 'num') { cx.fillStyle = '#ffffff'; cx.font = `700 ${Math.max(17, 14 * px)}px "Barlow Condensed", sans-serif`; cx.fillText(f.v < 10 ? f.v.toFixed(1) : Math.round(f.v), f.t.x, f.y - 6 - (1 - k) * 16); }
+      if (f.kind === 'tracer') { cx.globalAlpha = k * 0.35; cx.strokeStyle = col; cx.lineWidth = 5; path(f.pts); cx.globalAlpha = k; cx.strokeStyle = '#fff3d6'; cx.lineWidth = 1.5; path(f.pts); }
+      if (f.kind === 'flash') {
+        const r = (f.big ? 30 : 19) * (0.7 + 0.3 * k);
+        halo(cx, f.x, f.y, r * 4, '#ffcf8a', 0.35); cx.save(); cx.translate(f.x, f.y); cx.rotate(f.a); cx.fillStyle = '#fff0c2'; cx.beginPath();
+        for (const [x, y] of [[0, -3], [r * 0.5, -r * 0.42], [r * 0.45, -2], [r * 1.35, 0], [r * 0.45, 2], [r * 0.5, r * 0.42], [0, 3]]) cx.lineTo(x, y);
+        cx.fill(); cx.restore();
+      }
+      if (f.kind === 'boom') {
+        const r = 2 * M * (1 - k * k * 0.75);
+        halo(cx, f.x, f.y, r * 2.6, '#ff9a3d', k * 0.5); halo(cx, f.x, f.y, r * 1.15, col, k * 0.9); halo(cx, f.x, f.y, r * 0.7, '#fff6dd', k);
+        cx.globalAlpha = k * 0.7; cx.strokeStyle = '#fff3d6'; cx.lineWidth = 3 * k; cx.beginPath(); cx.arc(f.x, f.y, r, 0, 7); cx.stroke();
+      }
+      if (f.kind === 'arc') {
+        const pts = [[f.a.x, f.a.y - 28]]; for (let i = 1; i < 7; i++) pts.push([f.a.x + ((f.b.x - f.a.x) * i) / 7, f.a.y - 28 + ((f.b.y - f.a.y) * i) / 7 + rand(-13, 13)]); pts.push([f.b.x, f.b.y - 28]);
+        cx.globalAlpha = k * 0.4; cx.strokeStyle = PAYLOAD.Electric; cx.lineWidth = 6; path(pts); cx.globalAlpha = k; cx.strokeStyle = '#e6fdff'; cx.lineWidth = 1.6; path(pts);
+      }
       cx.globalAlpha = 1;
     }
-    gun();
-    const dps = log.reduce((n, l) => n + l[1], 0) / 3;
-    $('[data-dps]').textContent = Math.round(dps);
+    for (const b of bits) if (b.glow) { cx.globalAlpha = 1 - b.age / b.life; oval(b.col, b.x, b.y, b.size, b.size); }
+    cx.globalCompositeOperation = 'source-over';
+    for (const b of bits) if (!b.glow && !b.smoke) { cx.globalAlpha = Math.min(1, 2 - (2 * b.age) / b.life); cx.fillStyle = b.col; cx.fillRect(b.x - b.size / 2, b.y - b.size / 2, b.casing ? b.size * 2 : b.size, b.size); }
+    cx.textAlign = 'center'; cx.lineJoin = 'round';
+    for (const n of nums) {
+      const k = n.age / 0.9, size = Math.max(15, 13 * px) * (1 - k * 0.45);
+      cx.globalAlpha = Math.min(1, 2 - 2 * k); cx.font = `700 ${size}px "Barlow Condensed", sans-serif`; cx.lineWidth = 3; cx.strokeStyle = '#071018'; cx.fillStyle = '#4cc0ff';
+      const y = n.y - k * 42, v = `-${n.v.toFixed(1)}`; cx.strokeText(v, n.x, y); cx.fillText(v, n.x, y);
+    }
+    cx.globalAlpha = 1; cx.restore();
+    $('[data-dps]').textContent = Math.round(log.reduce((n, l) => n + l[1], 0) / 3);
     $('[data-ammo]').textContent = chassis === 'Beam' ? (hot ? 'Overheated' : `${Math.round((heat / now.C) * 100)}%`) : reload > 0 && parts.Magazine !== 'Shell Loading' ? 'Reloading' : `${ammo} / ${now.C}`;
   }
 
@@ -539,7 +703,7 @@
     const dpr = Math.min(devicePixelRatio || 1, 2);
     cv.width = Math.round(cv.clientWidth * dpr); cv.height = Math.round(cv.clientHeight * dpr);
     view = cv.clientWidth < 560 ? 600 : W; px = view / Math.max(1, cv.clientWidth);
-    const k = cv.width / view; cx.setTransform(k, 0, 0, k, 0, 0); draw();
+    const k = cv.width / view; paintRoom(k); cx.setTransform(k, 0, 0, k, 0, 0); draw();
   }
   new ResizeObserver(fit).observe(cv);
 
@@ -550,7 +714,7 @@
     if (on) cv.focus({ preventScroll: true });
     run();
   }
-  const point = (e) => { const r = cv.getBoundingClientRect(), k = view / r.width; aim = Math.max(-1.1, Math.min(0.5, Math.atan2((e.clientY - r.top) * k - GUN.y, Math.max(20, (e.clientX - r.left) * k - GUN.x)))); };
+  const point = (e) => { const r = cv.getBoundingClientRect(), k = view / r.width; mark = { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; aim = Math.max(-1.1, Math.min(0.5, Math.atan2(mark.y - GUN.y, Math.max(20, mark.x - GUN.x)))); };
   cv.addEventListener('pointermove', (e) => manual && point(e));
   cv.addEventListener('pointerdown', (e) => { if (!manual) return; point(e); held = pressed = true; cv.setPointerCapture(e.pointerId); });
   for (const ev of ['pointerup', 'pointercancel']) cv.addEventListener(ev, () => { if (manual) held = false; });
